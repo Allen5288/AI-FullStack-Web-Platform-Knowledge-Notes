@@ -687,9 +687,205 @@ the price table is out of date.
   index can. When an answer needs correcting, fix the index and
   let the cache version rule do its job.
 
+## 2026-11-29 — Part 6: observability
+
+Parts 1–5 built a client you can swap, retry, validate, stream,
+cache, and route — and Part 5 added one structured log line per
+request carrying `cost_usd`. That line is the seed of observability,
+not observability itself. A system you cannot see into is a system
+you find out about from the invoice or the user, and by then the
+money is spent and the trust is gone. Today: what to trace per
+call, how the daily numbers roll up into a monthly cost report,
+what to alert on, and the line between logging enough and logging
+something you should never have written down.
+
+### One structured trace per call
+
+Every generation — and every cache hit that replaced one — emits
+one structured event with the same fields, every time. If a field
+is missing on some calls, the report cannot be trusted, so the
+shape is fixed at the client layer, not left to each caller:
+
+```python
+@dataclass
+class CallTrace:
+    trace_id: str            # one id for the whole user request, shared by retry + escalation
+    provider: str            # groq | azure-openai | ...
+    model: str               # the model that actually answered, not the one requested
+    route: str               # direct | cheap | escalated | semantic-cache | prompt-cache
+    prompt_tokens: int
+    completion_tokens: int
+    cached_tokens: int       # Part 5: prompt-cache prefix hits
+    cache_hit: bool          # Part 5: semantic cache served the answer
+    escalated: bool          # Part 5: cheap answer rejected, strong model re-ran
+    latency_ms: int          # first token for streaming, total for non-streaming
+    cost_usd: float          # from the price table in config, never from memory
+    status: str              # ok | fallback | error
+    error_type: str | None   # the Part 1 mapped error, e.g. rate_limited
+```
+
+Two details in that shape do real work. First, `trace_id` is one
+id across retries and escalation, so a request that failed twice
+on Groq and succeeded on Azure is one line in the user's history
+and three lines in the trace — the cost of the failed attempts is
+visible, not lost. Second, `model` is the model that *answered*:
+after a fallback, the requested model and the answering model
+differ, and a report by requested model would charge Azure's bill
+to Groq.
+
+The trace is emitted by the client wrapper, not by the caller.
+Callers forget; wrappers do not. A cache hit emits the same shape
+with `cost_usd: 0` and `cache_hit: true` — the saving is visible
+per request, and the monthly report is a subtraction, as Part 5
+promised.
+
+### Per-day, per-model rollup — the numbers that answer the questions
+
+Raw traces are for debugging one bad request. The daily rollup is
+for answering the questions someone will actually ask:
+
+| Question | Rollup |
+|---|---|
+| What did we spend yesterday? | `sum(cost_usd)` by day |
+| On what? | same sum, grouped by `provider`, then `model` |
+| What did we save? | `sum(cost_usd)` for cache hits, counted at the un-cached price |
+| Is the router working? | escalation rate and cache hit rate, by day |
+| Is anything broken? | error rate by `provider`, by `error_type` |
+| Is anything slow? | p50 / p95 `latency_ms`, by `model` |
+
+Compute the rollup from the traces, not from a second logging
+path — two sources of truth will disagree, and the argument about
+which one is right costs more than the discrepancy. The rollup
+itself is a small scheduled job (daily, over yesterday's traces)
+writing one row per day per model into a table the monthly report
+reads. For the volumes in this collection a few hundred traces a
+day, a spreadsheet-shaped table is enough; the shape matters more
+than the store.
+
+### The monthly cost report
+
+The monthly report is one page, generated from the daily rollups,
+and it answers four questions in order:
+
+1. **Total spend, and against what.** Cost by provider and model,
+   plus the previous month's total alongside it. A number with no
+   comparison is a number nobody acts on.
+2. **What caching and routing saved.** What the same requests
+   would have cost with no cache and no routing (re-price every
+   trace at the strong model, no cache) minus what they cost.
+   This is the return on Parts 5 and 6, stated in dollars.
+3. **The top 10 most expensive traces.** Not the most expensive
+   models — the most expensive *requests*. Usually one pattern:
+   a question type that always escalates, or a prompt that grew
+   a new chunk. Each row names the fix.
+4. **Anomalies.** Days where spend, error rate, or escalation rate
+   left their normal band (see alerting below), with the trace ids.
+
+Reconcile the report against the provider invoice once a month.
+If the traces sum to less than the invoice, the price table is out
+of date or a call bypasses the client wrapper — both are bugs,
+and the report is how you find them. A wrapper nobody can bypass
+is worth more than a clever report: route every model call through
+the one client, and treat a direct SDK import anywhere else as a
+code-review failure.
+
+### Alerting: cost spikes and error rate, per provider
+
+Two alerts, both computed from the daily rollup, both with a
+threshold set from observed normal — not guessed:
+
+- **Cost spike.** Today's spend exceeds the trailing 7-day daily
+  average by more than 2x, or exceeds a fixed daily budget cap.
+  The 2x rule catches a runaway loop (a retry storm, a prompt
+  that started including the whole conversation); the fixed cap
+  catches a slow leak that stays under 2x. Alert to the channel
+  that gets read, with the top traces attached — an alert without
+  the traces is a pager going off with no address.
+- **Error rate by provider.** Errors / total calls per provider
+  over a rolling hour, alerting above 5%. Per provider matters:
+  a 5% error rate on Groq with a 0% rate on Azure means the
+  fallback is carrying the load and the bill is quietly moving
+  providers. A global error rate hides exactly that. Also alert
+  when the *fallback rate* rises — a fallback that fires on 30%
+  of calls is a primary provider that has failed, wearing the
+  shape of a working system.
+
+Do not alert on latency alone at this scale. Latency that matters
+shows up as user complaints and as p95 in the daily rollup; a
+latency alert on a few hundred calls a day is noise, and noise
+trains people to ignore the cost alert too.
+
+### What to log vs never log
+
+The trace above is deliberately narrow. Everything in it is a
+number, an id, or a category — nothing a person typed, nothing
+that can be replayed into a secret. The rules:
+
+- **Never log the prompt or the completion.** A prompt contains
+  the user's question and retrieved chunks — their documents, their
+  medical notes, their business. A completion contains the answer,
+  which may repeat them. Logging either turns the log store into a
+  second copy of the user's data, with weaker access control than
+  the database. Log `prompt_tokens`, not the prompt.
+- **Never log a key, a token, or a connection string.** This is
+  the Security notes' rule ("secrets never travel with the code"),
+  applied to logs: the provider key, the JWT, the database
+  connection string must never appear in a trace, an error message,
+  or a stack trace. Providers sometimes echo part of a key in an
+  error; sanitise error text before logging it, and test the
+  sanitiser with a fake key in a unit test.
+- **Never log PII by accident.** `trace_id` is safe; a user id is
+  borderline and belongs in the audit log, not the cost trace.
+  Free-text fields — error messages from the provider, the
+  question text in a debug log — are where PII leaks in. Keep
+  free text out of the trace entirely.
+- **Log the identifiers you need to investigate.** `trace_id`,
+  `provider`, `model`, `route`, `error_type` — enough to find the
+  one bad request, its retries, and its fallback, without reading
+  what the user asked.
+- **Retention follows the data.** Traces are operational data: 30
+  days hot, then the daily rollup is the record. The audit log
+  (who asked what, which chunks supported the answer) is a
+  different store with its own retention, owned by the Security
+  notes, not by this client.
+
+The test for the logging rules is simple and worth running: hand
+the trace store to someone who should not see user data, and ask
+what they can learn about any individual user. If the answer is
+"which model answered, how much it cost, and how long it took" —
+and nothing else — the rules hold.
+
+### What to measure
+
+- **Trace coverage** — traces / total model calls. Below 100%,
+  a call bypasses the wrapper; find it.
+- **Invoice reconciliation gap** — |traces sum − invoice| /
+  invoice, monthly. Above ~2%, the price table or the wrapper is
+  wrong.
+- **Alert signal rate** — alerts that led to a real fix /
+  alerts fired. Below ~50%, the threshold is wrong, not the system.
+- **Cost per answered question** — the Part 5 metric, now
+  computed from traces instead of asserted from estimates.
+
+### What this does not solve
+
+- **Observability does not fix a bad answer.** It tells you
+  exactly how much the bad answer cost and how often it happened.
+  Eval on the golden set still decides whether the answer is
+  worth serving.
+- **A trace does not explain *why* the model answered badly.**
+  For that you need the prompt and the chunks — which the logging
+  rules above forbid storing in the trace. The bridge is the audit
+  log, kept separately, accessed separately, and only when
+  investigating a specific failure.
+- **Alerting does not replace the monthly report.** An alert
+  catches a spike; only the report shows a slow drift — the
+  escalation rate creeping from 8% to 18% over a month, the cheap
+  model quietly getting more expensive per question.
+
 ### What I will add next in this file
 
-- Part 6: observability for the client — structured traces per
-  request (model, route, cache outcome, tokens, cost, latency)
-  and the monthly cost report that the logs in this part make
-  possible.
+- Part 7: provider-specific quirks worth knowing before you
+  choose — rate limits, context windows, and structured-output
+  support compared across the providers this collection actually
+  uses, so the next swap starts from a table instead of a trial.
