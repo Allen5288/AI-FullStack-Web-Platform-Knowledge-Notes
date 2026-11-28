@@ -225,6 +225,168 @@ arrives, or when one tenant's traffic passes 50% of the total."
 A decision with a revisit trigger is a design; a decision without
 one is drift — same rule as Part 1.
 
+## 2026-11-29 — Part 3: game days — how to rehearse failure without causing one
+
+Parts 1 and 2 designed for failure on paper: RTO and RPO, zones
+and regions, bulkheads and cells, and a decision record that says
+"we stay single-region, for now" with a revisit trigger. A design
+on paper is a hypothesis. A game day is the experiment that tests
+it — a planned, time-boxed failure, run against the real system,
+with real people, so that the first time the database goes down is
+not the first time anyone has seen it go down. The point is not to
+prove the system is resilient. The point is to find out where it
+is not, while you can still fix it calmly.
+
+### What a game day is — and what it is not
+
+A game day is a scheduled exercise with a written scenario, a
+named facilitator, a start and end time, and a written outcome.
+It is not chaos engineering as a background daemon, and it is not
+an unplanned outage with a post-mortem afterwards.
+
+| | Game day | Chaos experiment | Real incident |
+|---|---|---|---|
+| Planned | Yes — date, scenario, people | Yes — automated, small | No |
+| Blast radius | Limited by design | One fault, one service | Whatever breaks |
+| People watching | The whole team, together | An on-call engineer | Whoever is awake |
+| Outcome | A list of fixes | A metric | A post-mortem |
+
+The difference that matters is the people. A chaos experiment
+tests the system; a game day tests the system *and the team* —
+who notices, who decides, who knows the runbook exists, and how
+long the decision takes when the dashboard is red and the
+customer is waiting.
+
+### Pick the failure to rehearse: start with the ones you already fear
+
+Do not rehearse an exotic failure first. Rehearse the failure
+that keeps you up at night, and the one your design already
+claims to handle — because a design that claims to handle it and
+has never been tested is the most dangerous kind of confidence.
+
+For the systems in this collection, the honest list is short:
+
+1. **The database is unreachable.** The primary goes down, or
+   the network to it does. Expected: reads fail over or degrade,
+   writes queue, the API returns a clear error — not a 30-second
+   hang while the driver retries.
+2. **The provider is down.** The LLM provider returns 500s, or
+   the fallback provider is also slow. Expected: Part 2 of the
+   Provider notes says retry then fall back once — does the
+   fallback actually work when the primary is down, or has it
+   never been called in production?
+3. **The queue backs up.** The welcome-email consumer stops, or
+   messages arrive faster than they are processed. Expected: the
+   DLQ fills, an alarm fires, registrations keep working — the
+   bulkhead from Part 2 holds.
+4. **A bad deploy.** The new version crashes on startup, or
+   passes health checks and then fails on real traffic. Expected:
+   rollback is one action, not a redeploy of the old version
+   from memory.
+
+Run them in that order. Each one teaches the team something
+before the next one starts, and each one is cheap enough that a
+failure of the exercise itself is a lesson, not an incident.
+
+### Running it: the shape of a game day
+
+- **Write the scenario down, one page.** What breaks, how it is
+  broken (stop the service, block the network, revoke the key),
+  what "good" looks like, and what "stop" looks like — the
+  condition under which the exercise is aborted and the system
+  restored. The abort condition is written before the exercise,
+  not invented during it.
+- **Announce it.** The team knows the day and the window; the
+  customers do not notice, because the blast radius is limited
+  (a staging environment first, a single cell or a single tenant
+  in production later). A surprise game day in production is not
+  a game day — it is an incident you caused.
+- **One facilitator, one scribe.** The facilitator injects the
+  fault and keeps time; the scribe writes down what happened and
+  when — who noticed first, how (alarm, user report, luck), what
+  the first action was, and how long each step took. Memory after
+  the fact is unreliable; the scribe's notes are the raw material
+  for the fixes.
+- **Run the real runbook.** If the runbook says "fail over the
+  database", someone actually fails it over — not "we would fail
+  it over". A runbook that has never been executed is a document,
+  not a procedure. If the runbook is wrong, the exercise found
+  that out cheaply.
+- **Time-box it.** Two hours, including the debrief. A game day
+  that runs all day stops being an exercise and starts being
+  someone's lost day.
+
+### The debrief: the exercise is only as good as its fixes
+
+The debrief happens the same day, while the notes are fresh, and
+it produces a list — not a feeling. Three questions, in order:
+
+1. **What did we expect, and what actually happened?** The gap
+   is the finding. "We expected the fallback provider to take
+   over; it took 40 seconds because the retry policy retried the
+   dead provider three times first" is a finding. "It went fine"
+   is not — it means the scenario was too easy.
+2. **What was slow, and why?** The slowest step is usually a
+   human one: nobody knew who could approve the failover, the
+   runbook was in a wiki nobody opened, the alarm went to a
+   channel nobody watches. Human slowness is fixed with
+   ownership and runbooks, not with more dashboards.
+3. **What changes before the next game day?** Each finding
+   becomes a ticket with an owner and a date. A game day whose
+   findings are not fixed is worse than no game day: the team
+   now knows the system is broken and has written proof that
+   nobody acted on it.
+
+### What not to do
+
+- **Do not rehearse in production first.** Staging, then a
+  single cell, then production with a limited blast radius. The
+  discipline that makes game days safe is the same discipline
+  that makes cells safe (Part 2): the failure must be small by
+  construction.
+- **Do not grade people.** A game day that ends with blame ends
+  the game days. The person who took the wrong action found a
+  runbook gap; thank them for finding it in an exercise instead
+  of an incident.
+- **Do not automate the learning away.** A chaos daemon that
+  kills a pod every hour teaches the system to survive pod
+  death. It does not teach the team what to do when the
+  database is gone. Automate the fault injection once the manual
+  game day has taught you what to look for — not before.
+- **Do not run one and stop.** One game day is a story; a
+  quarterly game day is a practice. The systems change, the
+  team changes, the runbook rots. The cadence is the control:
+  every quarter, one scenario, two hours, one list of fixes.
+
+### Worked mapping
+
+- **Async User Register API:** the first game day is the queue
+  backing up. Stop the welcome-email consumer, send a burst of
+  registrations, and watch: do registrations still succeed, does
+  the DLQ fill, does the alarm fire, and does anyone notice
+  before a user asks where their welcome email is? The second
+  is the database unreachable: does the API fail fast with a
+  clear error, or hang while the driver retries?
+- **Medical AI Assistant:** the first game day is the provider
+  down. Block the primary provider and watch the fallback: how
+  long before the first successful answer, and does the trace
+  (Provider notes, Part 6) show the retries and the fallback, or
+  does the cost of the failed attempts disappear? The second is
+  a bad deploy of the retrieval index: does the version rule
+  from Part 5 stop stale cached answers from being served?
+
+### Decision record: game days quarterly, staging first
+
+"We run one game day per quarter, starting in staging, one
+scenario, two hours including the debrief. Production game days
+only after two clean staging runs, and only against a single
+cell or tenant. Every finding becomes a ticket with an owner
+before the next game day. Revisit the cadence when the system
+gains a second region or a second tenant — the failure modes
+will have changed, and so must the scenarios."
+
 ### What I will add next in this folder
 
-- Part 3: game days — how to rehearse failure without causing one.
+- Part 4: graceful degradation and load shedding — what the
+  system stops doing first when it is overloaded, and how that
+  decision is made before the overload arrives.
