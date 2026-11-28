@@ -169,7 +169,170 @@ accepts it and compensates:
 - [ ] Revocation path tested: revoke refresh token, confirm the
       next refresh fails
 
+## 2026-11-29 — Secrets handling across layers: where a secret lives, who can read it, and how it dies
+
+Part 1 stated one rule — "secrets never travel with the code" —
+and Part 2 applied the same discipline to tokens: short-lived,
+stored in the right place, verified every time. A secret is not a
+token, though. A token is issued to a user and expires in an hour;
+a secret is issued to a system and lives for months. The failure
+modes are different: a token leaks through a log line, a secret
+leaks through a repo, a backup, a screenshot, or a teammate who
+left six months ago and still has the `.env` file on their laptop.
+Today: where each kind of secret lives at each layer, how it gets
+to the code that needs it, how it is rotated, and the places
+secrets leak that nobody checks — logs and traces included.
+
+### What counts as a secret
+
+Anything that, on its own, grants access. The obvious ones —
+provider API keys, database connection strings, storage keys,
+signing keys — and the ones teams forget are secrets: the webhook
+signing secret, the idempotency-key salt, the encryption key for
+data at rest, the service principal's client secret, the API
+Management subscription key. A useful test: if you would rotate it
+after a repo leak, it is a secret, and it belongs in the secret
+store, not in the code, the config file, or the chat message where
+someone pasted it "just this once".
+
+### Where secrets live, per layer
+
+One store per platform, and the rule is the same at every layer:
+code reads a secret from the environment; the environment is
+populated by the platform, not by a file a developer wrote.
+
+| Layer | Secret | Lives in |
+|---|---|---|
+| Edge | API Management subscription key, WAF / TLS private key | Platform secret store (Key Vault / Secrets Manager), referenced by the gateway, never in the repo |
+| Identity | Signing key for tokens, client secret for the service principal | Managed identity where the platform allows it — no secret at all; otherwise the secret store, rotated on a schedule |
+| Application | Provider API key (Groq / Azure OpenAI), queue connection string | Secret store, injected as environment variables at deploy time |
+| Data | Database connection string, encryption key | Secret store; the database user itself is least-privilege per Part 1, rule 3 |
+| AI / model | Embedding and generation keys | Same as application — but note the model key is the one secret whose leak also leaks the *user's* data, because it can be used to call the model as you |
+| Observability | Log ingestion key, alerting webhook secret | Secret store; the log pipeline's key is the least-watched secret in most systems, and the one that would let an attacker write fake "all clear" logs |
+
+The shape that makes this work is **managed identity wherever the
+platform offers it**: the function or app authenticates as itself
+(Azure managed identity, AWS IAM role) and there is no secret to
+leak, rotate, or paste into a chat message. A secret you do not
+have cannot be stolen. Where managed identity is not available —
+a third-party provider key always is — the secret store is the
+only home, and the code never sees anything but an environment
+variable name.
+
+### How a secret reaches the code — and what must never happen
+
+- **Deploy time, not build time.** The secret is injected when
+  the app starts in its environment (app settings, Key Vault
+  reference, Secrets Manager). A secret baked into a container
+  image or a build artifact is a secret shipped to everyone who
+  can pull the image.
+- **No secret in source control, ever.** Not in `.env` committed
+  by mistake, not in a test fixture, not in a commented-out line,
+  not in the README's example config. Scan on every PR (a
+  secret scanner in CI, e.g. gitleaks or the platform's own) and
+  treat a hit as a build failure, not a warning. A warning is
+  read by nobody.
+- **No secret in the developer's shell history.** `.env` files
+  stay local, are gitignored, and are never pasted into a ticket,
+  a chat message, or a screenshot of a terminal. The test for
+  this is social, not technical: can a new developer get running
+  without anyone sending them a secret in chat? If not, the
+  onboarding path is the leak.
+- **No secret in the URL.** Connection strings and keys in query
+  parameters end up in access logs, in browser history, in the
+  referrer header of the next request. Part 2 said the same about
+  tokens; the rule covers secrets too.
+
+### Rotation: a secret that cannot be rotated is a liability
+
+Rotation is not a chore for the security review; it is the test
+of whether the secret handling is real. A secret that can only be
+changed by editing code in five places and redeploying by hand
+will never be rotated, and will still be valid a year after the
+person who created it leaves.
+
+- **Two versions live side by side during rotation.** The store
+  holds the old and the new secret; the app reads "current", and
+  the platform flips which version "current" points to. Code that
+  reads the secret once at startup and caches it forever breaks
+  this — read the secret at startup *and* reload it on a signal,
+  or restart the app as part of the rotation.
+- **Rotate on a schedule, not on an incident.** Provider keys
+  every 90 days, database passwords every 90 days, signing keys
+  yearly. A scheduled rotation is a rehearsal: if rotation is
+  painful, it is painful in peacetime, when you can fix it —
+  instead of during an incident, when you cannot.
+- **Rotate on departure and on leak, immediately.** A teammate
+  leaves, a repo goes public by mistake, a key appears in a log:
+  rotate first, investigate second. The investigation can wait;
+  the validity of the secret cannot.
+- **Managed identity removes the problem.** No secret, no
+  rotation. Every secret replaced by a managed identity is one
+  rotation schedule deleted.
+
+### The leak nobody checks: logs and traces
+
+This is where the secrets rule meets the Provider Abstraction
+observability note (Part 6, same day): the trace that records a
+model call must never carry the provider key, and the error that
+records a failed database connection must never carry the
+connection string.
+
+- **Providers echo secrets in errors.** A failed call can return
+  an error message containing part of the key or the request
+  headers. Sanitise error text before logging it — redact anything
+  matching the key's shape — and test the sanitiser with a fake
+  key in a unit test, not by hoping the provider is polite.
+- **Connection strings appear in stack traces.** A database driver
+  that fails to connect often includes the connection string in
+  the exception. Log the error *type* and the host, never the full
+  exception text, or redact the credential portion first.
+- **Traces are a second copy of the secret.** The observability
+  layer (Part 1's table) is its own layer with its own secrets —
+  the log ingestion key — and its own discipline: the trace fields
+  are fixed (provider, model, tokens, cost, latency), and free
+  text is not allowed in them, precisely so a secret cannot
+  wander in through an error message.
+- **Audit who read a secret.** The secret store logs every read:
+  which identity, when. A read from an identity that never reads
+  secrets is an incident, not a curiosity. Check the read log
+  after any deployment that touches secret handling.
+
+### Worked mapping — the two systems in this collection
+
+- **Async User Register API.** AWS: Cognito client secret and
+  the DynamoDB table access live behind the Lambda's IAM role —
+  no stored credential in the function at all. Azure mirror: the
+  Function's managed identity reads Cosmos DB and Service Bus;
+  the only stored secret is the APIM subscription key, which
+  rotates on the 90-day schedule. The welcome-email path (SES /
+  SendGrid key) is the one secret that cannot be a managed
+  identity — it lives in the secret store, injected at deploy
+  time, and never appears in the welcome-send logs.
+- **Medical AI Assistant (RAG).** The provider key (Groq, then
+  Azure OpenAI) is the most dangerous secret in the system: it
+  can spend money and it can be used to call the model with the
+  user's documents. It lives in the secret store, is injected as
+  an environment variable, and the Part 6 trace records the
+  provider and the cost — never the key, never the prompt, never
+  the completion. The MongoDB connection string is read by the
+  API only, from the secret store; the retrieval index is reached
+  through the API, never directly by the frontend.
+
+### Checklist before the next deploy
+
+- [ ] No secret in the repo — secret scanner green on the PR
+- [ ] Every secret read from the platform secret store or a
+      managed identity; none from a committed file
+- [ ] Rotation schedule written down per secret, with an owner
+- [ ] Error text sanitised before logging; unit test with a fake
+      key passes
+- [ ] Secret-store read log reviewed after the deploy
+
 ### What I will add next in this folder
 
-- Part 3: tenant isolation in the data layer — one database or many,
-  row-level scoping, and what happens when the scoping check is missed.
+- Part 3: tenant isolation in the data layer — one database or
+  many, row-level scoping, and what happens when the scoping
+  check is missed. (This section was a second pass on Part 1's
+  secrets rule; the numbered parts continue with tenant
+  isolation.)
