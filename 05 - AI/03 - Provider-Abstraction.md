@@ -883,9 +883,79 @@ and nothing else — the rules hold.
   escalation rate creeping from 8% to 18% over a month, the cheap
   model quietly getting more expensive per question.
 
-### What I will add next in this file
 
-- Part 7: provider-specific quirks worth knowing before you
-  choose — rate limits, context windows, and structured-output
-  support compared across the providers this collection actually
-  uses, so the next swap starts from a table instead of a trial.
+
+## 2026-11-30 — Part 7: provider quirks — the table to read before the next swap
+
+Parts 1–6 built the abstraction: one interface, two adapters, retries
+with a fallback, structured outputs, caching, and observability. This
+part records what the abstraction deliberately does **not** hide — the
+ways Groq and Azure OpenAI still differ in practice. An abstraction
+that hides real differences lies to its callers (Part 1), so the
+differences live here, in a table, where the next swap decision can
+read them instead of re-discovering them by trial.
+
+The two providers are the ones this collection actually uses: Groq
+(LLaMA 3, as used in the Medical AI Assistant and the Real Estate
+Enquiry Assistant) and Azure OpenAI (GPT-4o, the swap target in both
+cases). Nothing below is about a provider we have not run.
+
+### The table
+
+| Quirk | Groq (LLaMA 3) | Azure OpenAI (GPT-4o) |
+|---|---|---|
+| Context window | 128k tokens | 128k tokens |
+| Structured output | JSON mode + tool use; no strict schema enforcement — the Part 3 validate-it-yourself rule does the real work | Structured outputs with a strict JSON schema are supported — the strongest of the three Part 3 options, when the schema is fixed |
+| Rate limits | Free-tier caps per model: requests / tokens per minute and per day. A burst hits a hard wall suddenly, and the wall resets daily | Tokens-per-minute quota per deployment, shared by everything using that deployment. A 429 carries a Retry-After and a quota message; the quota can be raised by request |
+| Auth | One API key in a header; rotate it by replacing the key | API key, or Entra ID / managed identity in production — the key never has to exist on the host at all |
+| Latency shape | Very fast first token; good for the interactive /ask demo | Slower first token, steadier under sustained load |
+| Cost model | Pay per token only, no fixed cost | Pay per token, plus the managed services the swap bought (AI Search carried a ~$75/mo fixed cost in the Medical AI comparison) |
+| Error surface | Free-tier 429s are the common failure; they map to `rate_limited` in the one error type | 429s carry quota detail; auth failures are Entra/key problems, not model problems — same `LLMError` kinds, different causes |
+
+Two things in the table deserve a second look. First, the context
+windows match — 128k on both sides — which is why the swap never
+had to change the prompt or the chunk budget. If a future model
+choice breaks that symmetry (a 32k model on one side, a 1M model on
+the other), the chunking strategy from the RAG evaluation notes
+becomes a provider decision too, and it should be recorded here,
+not discovered in production. Second, structured output is the one
+place the providers genuinely differ in strength: if the product
+ever needs a guaranteed schema — the enquiry form, a structured
+triage result — that requirement alone picks Azure, and the
+abstraction must not be used to pretend the choice does not matter.
+
+### What the table does not do
+
+Numbers move. Rate limits, token prices and model lists change
+monthly, and a table copied into a note goes stale the week after
+it is written. So the table records the **shape** of each difference
+and where to check it — the Groq console limits page, the Azure
+quota blade for the deployment — not a promise that the numbers
+will still be true. Before any swap decision, re-read the two
+pages and re-run the golden set (Part 6: the observability traces
+show whether the new provider's cost per question moved, and the
+eval shows whether its answers moved). A swap judged on a stale
+table is the same mistake as a swap judged without an eval.
+
+### The rule that follows
+
+The abstraction hides the call shape, not the provider. Any
+decision that depends on a quirk — "we need a guaranteed schema,
+so Azure", "we need the cheapest burst, so Groq", "we need no key
+on the host, so Entra ID" — is written in the decision record with
+the quirk named, not assumed from the interface. The interface
+stays narrow (Part 1) precisely so that these decisions stay
+visible: when the only knobs are temperature, max_tokens and
+json_mode, a choice that needs more than those knobs has to be
+made out loud.
+
+### Topic finished
+
+Parts 1–7 are the whole arc: the narrow interface, retries and
+fallback, structured outputs, streaming and token budgets, caching
+and cost-aware routing, observability, and now the quirks table.
+The next knowledge topic starts a new file — the RAG Evaluation
+file closed the same way on 24 Nov, and this one closes here.
+Suggested next topic: evaluation-driven provider choice — picking
+a provider by golden-set score per dollar, instead of by price or
+by habit.
