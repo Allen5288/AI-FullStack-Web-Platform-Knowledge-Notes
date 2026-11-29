@@ -286,11 +286,111 @@ follows the rule", keep the ADR and drop the linter rule. If the
 answer is "the domain would import the database within a month",
 the boundary is load-bearing and stays.
 
-### What I will add next in this folder
 
-- The 2026-11-26 plan named a 27 Nov AI Design section on
-  multi-agent patterns — that landed on 2026-11-26 in
-  `02 - AI Design/01 - agent-orchestration.md` (Part 2), so this
-  file's plan is now caught up.
-- Next: 03 - Security Design, second pass — one topic in depth
-  (secrets handling across layers, or auth at the boundary).
+
+## 2026-11-30 — The composition root: wiring the layers without letting them know about each other
+
+The 22 Nov section said dependencies point inward, and the 28 Nov
+section made that rule enforceable with a boundary check. This
+section answers the question both of those leave open: if the
+handler may not import the database, and the domain may not import
+the HTTP framework, **who wires them together?** The answer is a
+composition root — one place, at the edge of the application, whose
+whole job is constructing objects and handing each one the
+collaborators it needs. Everything else just receives what it was
+given.
+
+### What a composition root is
+
+- **One place that constructs.** `main.py`, `server.js`, the
+  function app entry point — wherever the process starts, that file
+  builds the real implementations (the DynamoDB store, the HTTP
+  client, the queue publisher) and passes them into the handlers.
+  No other file calls a constructor for an infrastructure object.
+- **Dependencies are received, never fetched.** A handler takes its
+  store as a constructor or function argument. It never imports the
+  store module, never reads an environment variable to find the
+  database, and never calls a global `get_db()`. The difference
+  between "receives" and "fetches" is the whole rule: fetching is
+  a hidden dependency, and a hidden dependency is a boundary
+  violation the linter cannot see.
+- **The root knows everything; the layers know only their neighbours.**
+  The composition root imports the database driver, the queue SDK,
+  the framework — it is allowed to, because it sits outside the
+  layers. The handler imports the domain. The domain imports
+  nothing. That asymmetry is the point: the file that knows the
+  most is the file that is allowed to, and it is also the file
+  that is easiest to throw away, because it holds no business logic.
+
+### Worked example: the async user registration API
+
+The registration flow from the AWS case has four pieces: the HTTP
+handler (validate the request, return 202), the store (write the
+pending user), the publisher (queue the work), and the idempotency
+guard (the conditional write). Without a composition root, the
+handler builds the store itself — and then the handler cannot be
+tested without DynamoDB, and the store's table name is decided in
+two places at once.
+
+With a composition root, the shape is:
+
+```text
+main / app entry (the composition root)
+  ├─ builds DynamoDB client from env (table name, region)
+  ├─ builds UserStore(dynamo_client, table)
+  ├─ builds QueuePublisher(sqs_client, queue_url)
+  ├─ builds RegisterHandler(store, publisher)
+  └─ routes POST /register → handler
+```
+
+The handler's signature is `RegisterHandler(store, publisher)` —
+two arguments, both interfaces, neither one a concrete AWS class.
+The test for the handler passes a fake store and a fake publisher
+and never touches the network, which is exactly the test the AWS
+case's idempotency section wanted and could not have with a
+handler that constructed its own store. The same shape fits the
+NodeJS BookingApi: `createServer(config)` already receives its
+config, and the store is loaded inside it — the next step for that
+case is passing the store in, so a test can hand it a temp
+directory without the server knowing what a filesystem is.
+
+### What goes wrong without one
+
+- **Wiring leaks into handlers.** The handler reads `process.env`
+  for the table name, imports the SDK, and catches SDK errors.
+  Three boundary violations in ten lines, none of them visible to
+  the dependency check, because the handler is *allowed* to import
+  the domain — and the SDK came along for the ride.
+- **Two roots.** A second entry point (a test, a script, a second
+  function in the same repo) constructs its own store with slightly
+  different settings, and the system now has two truths about
+  which table is real. The rule is one root per process, and a
+  script that needs the store goes through the same root.
+- **The root grows logic.** The moment the root starts validating
+  requests or deciding business rules, it has become a god object
+  with a nicer name. The test for a fat root: delete the root and
+  ask what is lost. If the answer is business behaviour, the logic
+  belongs in a layer. If the answer is only "which concrete class
+  gets used", the root is doing its job.
+
+### Frameworks vs hand-rolled wiring
+
+A dependency-injection framework does this job with decorators and
+a container — and for a large codebase it is the right call,
+because hand-rolled wiring in a 200-route service is a file nobody
+wants to touch. But a framework is not a substitute for the rule:
+the container is the composition root, and the same tests apply.
+If a handler can reach the container and pull out whatever it
+wants, the boundary is gone — the container is just a global with
+better marketing. For the services in this collection (one handler
+chain, a handful of collaborators), hand-rolled wiring in the
+entry point is enough, and it has one advantage a framework does
+not: the whole wiring fits on one screen, so a reviewer can see
+every dependency the system has by reading one file.
+
+### What I will add next in this file
+
+- Testing the layers: where the tests live for each layer, and
+  what a test at each level is allowed to touch (domain tests
+  touch nothing, handler tests use fakes, and only the composition
+  root test touches the real infrastructure).
