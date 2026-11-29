@@ -341,9 +341,115 @@ thinking), score the observable trace — tools called, order,
 outcome — and say so in the report. A score that pretends to
 judge hidden reasoning is fiction.
 
+
+
+## 2026-11-30 — Part 4: human-in-the-loop checkpoints, and recovering when a tool fails mid-plan
+
+Part 3 built the eval harness: score the plan, replay the trace,
+watch the scores drift. This part is about the two moments the
+harness cannot grade away — the step where the agent must stop and
+ask a human, and the step where a tool fails halfway through a plan
+that was going fine. Both are design decisions, not error handling:
+an agent that never asks does irreversible things, and an agent
+that fails the whole run on one bad tool call is a demo, not a
+system.
+
+### Checkpoints: where the agent must stop and ask
+
+Not every step deserves a human. A checkpoint is a deliberate
+pause at a step whose cost of being wrong exceeds the cost of
+waiting, and the rule for placing one is the same as the rule for
+placing a lock: only where the action cannot be undone, or where
+the agent is about to act on something it cannot verify.
+
+- **Irreversible actions.** Sending an email, charging a card,
+  deleting a record, publishing a post. The agent prepares the
+  action, shows exactly what it will do, and waits. The approval
+  is for that action, with those arguments — approving "send the
+  email" is not approving "send whatever email you like".
+- **Acting on unverified input.** The agent retrieved a price, a
+  date, or a name from a source it does not trust (a web page, a
+  tool result, a user's free text). If the next step spends money
+  or makes a promise based on that value, a human confirms the
+  value first. This is the same instinct as the RAG rule that an
+  answer must cite its chunks: the claim is shown with its source
+  before anyone acts on it.
+- **Ambiguity the agent cannot resolve.** Two listings match, two
+  patients share a name, the instruction contradicts itself. The
+  agent does not guess and does not silently pick the first
+  result — it asks, with the options listed. Guessing is the
+  failure mode Part 1 warned about; a checkpoint is the mechanism
+  that stops it.
+- **Everything else runs.** Reading, searching, drafting, computing
+  a total — reversible, verifiable, cheap to redo. A checkpoint
+  on every step is a human doing the agent's job with extra
+  latency. The test for a checkpoint: remove it and ask what the
+  worst outcome is. If the answer is "an email goes out with the
+  wrong date", the checkpoint stays. If the answer is "we re-run
+  a search", it goes.
+
+A checkpoint needs three things to be usable: the exact action
+being proposed (not a summary), the evidence behind it (the
+retrieved chunks, the tool result), and a timeout — what happens
+if nobody answers. The default for a timeout is to do nothing and
+leave the run resumable, never to proceed. An agent that acts
+because nobody replied has turned silence into consent.
+
+### Tool failure mid-plan: recover, don't restart
+
+A tool fails in the middle of a plan — the search API returns a
+500, the booking system times out, the file write is denied. The
+naive agent fails the whole run and the user starts over. The
+designed agent treats the failure as a fact in the trace (Part 1:
+tool errors are facts, not exceptions to hide) and recovers in
+one of four ways, in this order:
+
+1. **Retry the same call, once, with back-off.** Transient
+   failures — a 500, a timeout — are the only ones worth
+   retrying, and only once at this level; the provider-level
+   retry policy from the Provider Abstraction notes already
+   handles the retries inside the call. Retrying a call that
+   failed for a permanent reason (a bad argument, a missing
+   record) is the loop Part 1 warned about.
+2. **Try the fallback tool.** The plan said "search the listings";
+   the search API is down, but the local index answers the same
+   question worse. A fallback is declared in the plan, not
+   invented mid-run — the agent may only fall back to a tool the
+   plan named, because an invented fallback is how an agent
+   quietly answers a different question than the one asked.
+3. **Re-plan around the missing step.** The booking tool is down,
+   so the agent records the booking as "pending — system
+   unavailable", tells the user, and finishes the rest of the
+   plan (the summary, the confirmation draft). A plan is a
+   sequence of steps with dependencies, not an all-or-nothing
+   transaction — and the eval harness from Part 3 should score
+   the partial plan honestly: the steps that ran, the step that
+   did not, and the state left behind.
+4. **Stop cleanly and say what is left.** If no recovery applies,
+   the agent stops, writes the trace (what ran, what failed,
+   what was not attempted), and reports the failure with the
+   step named. A run that stops cleanly can be resumed; a run
+   that crashes mid-write leaves a half-applied plan that the
+   next run has to untangle. The Medical AI Assistant's rule
+   applies here too: a partial result, labelled partial, beats a
+   confident answer built on a failed step.
+
+### The two failure modes this creates
+
+- **The agent asks about everything.** Checkpoints multiply
+  because each one feels safer than the last. The fix is the
+  cost test above, applied to every checkpoint in a review: if
+  the worst outcome of removing it is cheap, remove it.
+- **The agent recovers into a different task.** Re-planning is
+  how an agent drifts: the booking tool failed, so it helpfully
+  booked a different clinic, or emailed a different person. The
+  guardrail is the plan itself — recovery may change *how* a
+  step is done, never *what* the step is for, and any change to
+  the goal needs a checkpoint, not a recovery.
+
 ### What I will add next in this file
 
-- Part 4: human-in-the-loop checkpoints and tool-use failure
-recovery — where the agent must stop and ask, and how it
-recovers when a tool fails mid-plan instead of failing the
-whole run.
+- Part 5: cost and time budgets per run — the per-step budget
+  from Part 1 as an enforced number, what happens when the run
+  hits it, and how the eval harness scores a run that stopped
+  for budget instead of for an answer.
