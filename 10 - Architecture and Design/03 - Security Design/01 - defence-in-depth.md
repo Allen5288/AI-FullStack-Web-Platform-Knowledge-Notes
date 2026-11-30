@@ -329,10 +329,137 @@ connection string.
       key passes
 - [ ] Secret-store read log reviewed after the deploy
 
+
+## 2026-12-01 — Part 3: tenant isolation in the data layer
+
+Part 2 was about secrets — one credential, one owner, one rotation
+schedule. This part is about the secret's bigger sibling: the
+tenant. A multi-tenant system holds many customers' data in one
+place, and the question is not whether the data is encrypted (it
+is) but whether one tenant's query can ever return another
+tenant's rows. That failure has a name in the industry — a
+cross-tenant leak — and it is the one security failure that no
+amount of encryption fixes, because the data is served correctly,
+to the wrong customer.
+
+### The rule
+
+**Every row carries a tenant id, and every query is scoped by it —
+in the data layer, not in the handler.** The scoping lives in the
+repository, the store, or the database itself. A handler that
+forgets the filter must get an empty result, not another tenant's
+rows. If the only thing standing between two clinics' patients is
+a `WHERE` clause the handler remembered to write, the isolation
+does not exist — it is a habit, and habits fail under deadline.
+
+### The three shapes, and when each wins
+
+| Shape | Isolation | Cost | When to choose it |
+|---|---|---|---|
+| One database per tenant | Strongest — a connection string is the boundary | Highest ops cost: N backups, N migrations, N connection pools | Regulated data (health, finance), few tenants, or tenants who ask "is our data in its own database?" and mean it |
+| One database, one schema per tenant | Strong — a schema is the boundary, and a wrong schema is an error, not a leak | Medium: one server, N schemas to migrate | Tens of tenants, same app, tenants who want separation they can see |
+| Shared tables, `tenant_id` on every row | Weakest — the boundary is a filter in code | Lowest: one of everything | Hundreds of tenants, no regulation forcing separation, and the team accepts the discipline below |
+
+The honest way to read the table: the cheaper the shape, the more
+the isolation depends on discipline instead of structure. Shared
+tables are not wrong — most SaaS runs on them — but they are a
+promise the code has to keep on every query, forever. The day the
+team stops being able to keep it is the day to move up the table,
+not the day after a leak.
+
+### What the data layer must enforce
+
+Whichever shape is chosen, the data layer — not the handler —
+owns these four:
+
+- **Scoping is the default, not a parameter.** `listBookings()`
+  does not exist; `listBookings(tenantId)` does. A call without a
+  tenant id does not compile, or throws — it never returns all
+  tenants' rows. The signature is the control.
+- **Writes carry the tenant id from the authenticated identity,
+  never from the request body.** A booking posted with
+  `tenantId: "other-clinic"` is stored under the caller's tenant,
+  because the tenant comes from the token (Part 2's identity
+  design), not from a field the caller controls. A body field that
+  can reassign ownership is an IDOR vulnerability with a polite
+  name.
+- **The database enforces what the code promises, where it can.**
+  Postgres row-level security (`CREATE POLICY ... USING
+  (tenant_id = current_setting('app.tenant_id'))`) makes a missing
+  filter return nothing instead of everything — the database
+  becomes the second pair of eyes. It is not free (every query
+  pays the policy check, and migrations get harder), but for
+  shared tables it is the difference between a rule and a hope.
+- **Cross-tenant reads are tested with two tenants, not one.**
+  A test suite with a single tenant cannot catch a missing filter:
+  every query returns the right rows, because there are no wrong
+  rows to return. Seed two tenants, run every read as tenant B,
+  and assert zero rows from tenant A. That test is the control;
+  everything else is commentary.
+
+### The failure mode — the missed filter
+
+The leak never looks like an attack. It looks like a new endpoint
+— "list all bookings for the dashboard" — written in a hurry,
+tested against one clinic's data, shipped, and working perfectly.
+A month later a receptionist at clinic A sees clinic B's patients
+on the dashboard, and the post-mortem finds the query had no
+tenant filter because the developer copied the admin report query,
+which legitimately had none. Three things would have caught it:
+the repository signature (no tenant-less list exists), the
+two-tenant test (it would have failed on the first run), and the
+review checklist (Part 1's "validate at the boundary, authorise
+at the resource" — the resource here is the tenant's data, and the
+check is the filter). None of them is exotic. All of them were
+skipped for speed.
+
+### Worked mapping — the two systems in this collection
+
+- **Physio Clinic Assistant (RAG).** The tenant is the clinic.
+  `conditions.json` is one clinic's services today; when a second
+  clinic onboards, the conditions carry a `clinic_id`, the
+  retriever loads only the calling clinic's conditions, and the
+  citations can only name that clinic's treatments. The retrieval
+  index is the data layer here — and the Medical AI case already
+  did this once: the Azure AI Search index from 22 Nov filters by
+  `tenant_id`, so a query for one clinic's documents cannot return
+  another's. The rule transfers exactly: the filter is in the
+  index query, not in the prompt.
+- **Async User Register API.** The tenant is the business using
+  the API — today there is one, so the tenant id is a constant,
+  and that is fine: the schema carries the column from day one,
+  the repository requires it, and the day a second business
+  onboards nothing in the query layer changes. The cheap time to
+  add a tenant column is before the first row that needs it.
+- **BookingApi (salon).** One salon, one tenant — but the day
+  sheet (`GET /bookings`) is behind the API key for exactly this
+  reason (commit 4, 29 Nov): the bookings of one business are not
+  public data, and the key is the tenant boundary until there is a
+  second salon to separate from.
+
+### Checklist before the next deploy
+
+- [ ] Every table that holds customer data has a tenant column,
+      or the database-per-tenant shape is documented with why
+- [ ] No repository method lists rows without a tenant id
+- [ ] Tenant id on writes comes from the token, never the body
+- [ ] Two-tenant test seeds both tenants and asserts zero
+      cross-tenant rows on every read
+- [ ] Row-level security (or the equivalent) is on where the
+      database supports it, and its cost is measured, not assumed
+
+### Decision record: shared tables with a tenant column, RLS on
+
+"We run shared tables with `tenant_id` on every row, and Postgres
+row-level security enforcing it, for the clinic and salon cases —
+one tenant each today, hundreds possible tomorrow, and no
+regulation forcing separate databases. The repository signature
+requires a tenant id, the two-tenant test runs on every PR, and a
+missed filter fails closed (empty result, not a leak). Revisit when
+a tenant asks for their own database, or when a regulator does —
+that is a sales conversation, not an incident."
+
 ### What I will add next in this folder
 
-- Part 3: tenant isolation in the data layer — one database or
-  many, row-level scoping, and what happens when the scoping
-  check is missed. (This section was a second pass on Part 1's
-  secrets rule; the numbered parts continue with tenant
-  isolation.)
+- Part 4: authorisation at the resource — BOLA and object-level
+  checks: the id in the URL is not proof the caller owns it.
