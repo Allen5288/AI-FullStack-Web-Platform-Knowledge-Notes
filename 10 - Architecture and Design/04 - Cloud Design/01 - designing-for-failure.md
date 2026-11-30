@@ -385,8 +385,131 @@ before the next game day. Revisit the cadence when the system
 gains a second region or a second tenant — the failure modes
 will have changed, and so must the scenarios."
 
+
+## 2026-12-01 — Part 4: graceful degradation and load shedding
+
+Parts 1–3 were about surviving failure: design for it, partition
+around it, rehearse it. This part is about the moment failure
+arrives and the system is still up — but cannot do everything it
+normally does. Graceful degradation is the plan for that moment,
+written before it happens: what the system stops doing first, in
+what order, and who decided. Load shedding is the mechanism: the
+system refuses some work on purpose so the work that matters still
+finishes. Both are decided in advance, because a system under load
+is the worst place to design a priority order.
+
+### The rule
+
+**Degradation is a set of levels, each with a trigger, a behaviour,
+and an owner — decided before the overload, not during it.** A
+system with one mode (full service) and one failure (down) has no
+degradation; it has a cliff. A system with levels — full, reduced,
+core-only, read-only — falls down the stairs one step at a time,
+and each step keeps the promise that matters most at that level.
+
+### The levels, for a typical API + worker system
+
+| Level | Trigger (example) | What stops | What still works |
+|---|---|---|---|
+| Full | p95 latency under budget, queue near empty | Nothing | Everything |
+| Reduced | p95 over budget for 5 minutes, or queue depth over 1,000 | Background work: thumbnails, welcome emails, analytics writes | Reads, writes, the register/booking path |
+| Core-only | Error rate over 5%, or a dependency down | Recommendations, search suggestions, the LLM answer path (template answers instead) | Register, book, pay, read your own data |
+| Read-only / maintenance | Database unreachable, or the queue backed up past the DLQ | All writes | Reads of already-stored data, with a staleness label |
+
+Two things to notice. First, the order is by value, not by
+arrival: the welcome email is shed before the registration, even
+though the registration arrived first — because a lost welcome
+email is a delayed hello, and a lost registration is a lost
+customer. Second, every level keeps the promise of the level
+below it: core-only still reads your own data, because a system
+that cannot show you what it already knows has not degraded, it
+has failed.
+
+### The mechanisms
+
+- **Circuit breaker.** When a dependency fails repeatedly, stop
+  calling it for a while (open), probe it occasionally
+  (half-open), and resume only when the probe succeeds. A breaker
+  on the LLM provider is what turns "provider down" into "template
+  answers" instead of "every request waits 30 seconds and times
+  out". The failure mode of a breaker is a probe that succeeds on
+  a dependency that is still half-dead — so the half-open probe is
+  one request, not a flood.
+- **Timeouts and budgets.** Every outbound call gets a timeout,
+  and the timeouts add up to less than the caller's timeout — a
+  handler with a 5-second budget cannot call three services with
+  5-second timeouts each. The budget is the design; the timeouts
+  are the arithmetic.
+- **Backpressure, honestly.** When the queue is full, the API
+  answers 429 with a `Retry-After`, not silence. A queue that
+  grows without bound is not absorbing load, it is hiding it —
+  and the user finds out an hour later, when their registration
+  is still "pending". The 429 is kinder than the lie.
+- **Cached and stale answers, labelled.** Serving last week's
+  answer is acceptable when the alternative is no answer — but
+  only labelled as stale ("prices as of yesterday"). An unlabelled
+  stale answer is a wrong answer with confidence.
+- **Bulkheads.** Separate pools for separate work (Part 2's
+  bulkheads): the welcome-email consumer cannot eat the threads
+  the register handler needs. Shedding is per-pool, so one
+  overloaded feature cannot take the rest down with it.
+
+### What not to do
+
+- **Do not shed by arrival order.** First-come-first-served under
+  overload sheds the most valuable work last only by luck. Shed
+  by value, in the order the levels table says.
+- **Do not degrade silently.** A user who gets a template answer
+  with no explanation thinks the product got worse. A user who
+  gets "answers are simplified right now while we restore the
+  full service" understands, and waits. The label is part of the
+  degradation.
+- **Do not automate the decision to degrade and then forget it.**
+  The trigger fires, the level changes, and someone is paged —
+  because a system that has been in "reduced" for three weeks has
+  not degraded, it has shrunk, and nobody noticed. Every
+  degradation is an incident with an owner and a return-to-full
+  plan.
+- **Do not test degradation for the first time in production.**
+  The game day from Part 3 is where the levels are rehearsed: stop
+  the welcome consumer, watch the queue, confirm the register path
+  still answers 202, and confirm the 429 appears when the queue
+  fills. A level that has never been entered is a hope, not a plan.
+
+### Worked mapping
+
+- **Medical AI Assistant:** provider down is level core-only —
+  the template composer answers from the retrieved conditions
+  (the Physio `/ask` runs this way today, by design), and the
+  answer says it is a template answer. Retriever down is
+  read-only: "we cannot answer from the clinic's documents right
+  now — leave your details and the clinic will call you back."
+  The fallback is never a generated guess.
+- **Async User Register API:** queue backing up is level reduced —
+  registrations still succeed (202), welcome emails wait, and the
+  DLQ alarm fires before the queue fills. The shed order is:
+  welcome retries first, then the latency metrics (Part 6's
+  Embedded Metric Format writes are background work too), then
+  nothing else — the register path is never shed while the API is
+  up.
+- **Thumbnail pipeline:** the upload endpoint still accepts
+  photos while the thumbnail function is down — the upload is the
+  promise, the thumbnails are the background work. A photo that
+  uploads and thumbnails an hour later is a delay; a photo that
+  cannot upload is a lost customer upload.
+
+### Decision record: degradation levels for the two systems
+
+"Medical AI: full → template answers (provider down) → callback
+offer (retriever down). Async Register: full → welcome delayed
+(queue depth over 1,000) → 429 with Retry-After (queue full). Each
+level has a trigger, a behaviour, and an owner, rehearsed in the
+quarterly game day (Part 3). A degradation that lasts more than
+one business day is an incident, not a mode of operation. Revisit
+when a second region exists — the levels change when the system can
+fail over instead of degrading."
+
 ### What I will add next in this folder
 
-- Part 4: graceful degradation and load shedding — what the
-  system stops doing first when it is overloaded, and how that
-  decision is made before the overload arrives.
+- Part 5: cost of reliability — what each nine costs, and when to
+  stop buying them.
