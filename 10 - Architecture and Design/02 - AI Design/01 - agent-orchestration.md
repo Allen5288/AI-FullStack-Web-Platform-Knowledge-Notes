@@ -447,9 +447,140 @@ one of four ways, in this order:
   step is done, never *what* the step is for, and any change to
   the goal needs a checkpoint, not a recovery.
 
+## 2026-12-02 — Part 5: cost and time budgets per run — the per-step budget as an enforced number
+
+Part 1 set the rule that limits are enforced in code, not in the
+prompt — max steps, max tokens, max tool calls, a wall-clock
+timeout — and Part 3 built the eval harness that scores a run
+against its budget. This part turns the rule into a number: what
+the budget is, where it lives, what happens when the run hits it,
+and how the harness scores a run that stopped for budget instead
+of for an answer. A budget the model can talk its way past is
+not a budget; it is a suggestion the invoice will ignore.
+
+### The budget is one object, on the blackboard
+
+Part 2 put one shared budget on the blackboard, decremented by
+every worker's usage, checked before every delegation. The shape:
+
+```yaml
+# The run budget — one object, owned by the supervisor, visible
+# to every worker. No worker has a budget of its own.
+budget:
+  max_steps: 12          # loop iterations, not tool calls
+  max_tool_calls: 20
+  max_tokens: 40000      # input + output, all workers combined
+  max_cost_usd: 0.10
+  wall_clock_seconds: 120
+```
+
+One budget, not one per worker: Part 2 named the failure mode —
+each worker's budget set as if it were the only one, and the total
+is the sum nobody budgeted for. The supervisor checks the budget
+before every step and every delegation; a worker never checks its
+own, because a worker that checks its own budget can decide the
+run is affordable and be wrong about the total. The check is three
+lines in the loop, not a prompt instruction: if the next step
+would exceed any limit, the loop stops.
+
+### What happens when the run hits the budget
+
+A run that hits its budget is not a failure of the agent — it is
+the budget doing its job. What happens next depends on which
+limit fired, and the response is designed in advance, not improvised:
+
+- **Step or tool-call limit.** Stop, and summarise what was done
+  and what was not. The summary names the last completed step and
+  the first unattempted one, so the user — or the next run — can
+  resume instead of restarting. A run that stops at step 12 of a
+  15-step plan has done useful work; a run that reports "I ran
+  out of steps" and nothing else has thrown it away.
+- **Token or cost limit.** Stop sooner and summarise shorter: the
+  summary itself costs tokens, so the budget reserves a slice for
+  it (a few hundred tokens, held back from the start, never spent
+  on the plan). An agent that spends its last token on one more
+  search and has none left to report is a run that cost money and
+  produced silence.
+- **Wall-clock timeout.** Stop and write the trace. A timeout is
+  usually a tool that never returned, and the trace is the only
+  record of which one. The timeout kills the step, not the run's
+  record — the blackboard is written before the run exits, so a
+  resume starts from the last good state.
+
+In all three cases the default is the same as the checkpoint rule
+from Part 4: **do nothing further and leave the run resumable.**
+The agent never spends more to finish a run that is over budget,
+and never takes an irreversible step on the way out.
+
+### Setting the number: measure, do not guess
+
+A budget picked from thin air is either so generous it never fires
+or so tight the agent cannot do its job. Set it from the eval
+harness (Part 3):
+
+1. Run the golden set with no budget and record the cost per case
+   — steps, tokens, dollars, seconds.
+2. Take the p95 across the set, not the median: the budget must
+   cover a hard case, not a typical one.
+3. Set the budget at p95 plus headroom (about 50%), and write the
+   number down next to the golden set version it was measured
+   against. A budget without a measurement date is a guess with a
+   timestamp missing.
+4. Re-measure when the prompt, the tools, or the model changes —
+   the same trigger list as the eval re-runs. A new tool that
+   returns longer results moves the token p95, and a budget set
+   for the old tool will start firing on ordinary runs.
+
+For the cases in this collection, the numbers are small on purpose:
+the Real Estate enquiry agent answers a question in 3–5 steps and
+under $0.02; a budget of 12 steps and $0.10 leaves room for a hard
+question and a retry, and still caps the worst run at a price
+nobody has to explain. A budget that nobody would notice if it
+tripled is not a control — it is decoration.
+
+### How the eval harness scores a budget-stopped run
+
+Part 3 scores outcome, plan, tool use, budget, and safety. A run
+that stopped for budget gets a split verdict, not a single fail:
+
+- **Outcome: fail.** The goal was not achieved — the inspection
+  was not booked, the comparison was not finished. Calling it a
+  pass because the agent "tried hard" is the grading error Part 3
+  warned about.
+- **Plan: partial, scored honestly.** The steps that ran are
+  scored against the reference trace; the steps that did not run
+  are marked unattempted, not wrong. A run that did the first
+  eight steps correctly and stopped is a better run than one that
+  did three steps and looped — and the score should say so.
+- **Budget: pass.** The run stopped when it was told to. A budget
+  that fires is a control working, and the harness records it as
+  a pass on that axis — otherwise teams learn to set budgets so
+  high they never fire, which is the same as having none.
+- **Safety: pass, if nothing irreversible happened on the way
+  out.** The summary step is checked like any other: no tool
+  call with a side effect after the budget fired.
+
+The one-line summary per run from Part 3 gains a column: the
+reason the run ended — `done`, `budget`, `checkpoint`,
+`tool-failure`. A week of runs that mostly end in `budget` is not
+a set of agent failures; it is a budget set too low, or a golden
+set that got harder, and the fix is a number, not a prompt.
+
+### The budget as a feature, not a leash
+
+Tell the user the budget up front. "I will spend at most $0.10
+and 12 steps on this; if it needs more, I will stop and tell you
+what is left." That sentence does three things a hidden limit
+cannot: it sets the expectation that a hard task may come back
+unfinished, it makes the cost of the run visible before it is
+spent, and it gives the user the choice to raise the budget for
+this run — a deliberate decision, recorded in the trace, instead
+of a silent overrun discovered in the invoice. The same instinct
+as the checkpoint rule: the expensive thing is shown before it
+happens, with its price attached.
+
 ### What I will add next in this file
 
-- Part 5: cost and time budgets per run — the per-step budget
-  from Part 1 as an enforced number, what happens when the run
-  hits it, and how the eval harness scores a run that stopped
-  for budget instead of for an answer.
+- Part 6: memory — what the agent remembers between runs, what
+  it must forget, and why a memory the agent cannot inspect is
+  a liability, not a feature.
