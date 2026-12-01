@@ -169,8 +169,116 @@ columns in the decision, priced separately. What the metric does
 is stop the cheapest-per-question provider from winning by default
 — and stop the most expensive provider from winning by reputation.
 
+## Part 2 — Running the comparison for real (2026-12-02)
+
+Part 1 built the metric — cost per correct answer — and worked the
+numbers from the Medical AI cost table, with the 85 and 92 correct
+counts flagged as illustrative. A metric you have never run is a
+hypothesis, not a measurement. Today: the procedure for running the
+comparison for real, on the Medical AI golden set, both providers,
+same day, and the switch-or-stay decision that follows from it.
+
+### The procedure, in order
+
+1. **Freeze the golden set.** One version of the 20-question set
+   from the RAG Evaluation topic (Part 2), the same chunking, the
+   same retrieval settings. If either provider is measured on a
+   different set, the comparison is void — re-run both, do not
+   adjust one side.
+2. **Run both providers back to back.** Same day, same order of
+   questions, same gates: Recall@5 ≥ 0.80, zero faithfulness
+   failures, judge agreement ≥ 0.85. A question counts as correct
+   only when it passes all three. The `eval/run_eval.py` runner
+   from the RAG Evaluation topic already produces one JSON file
+   per provider per run; the comparison reads those files, it
+   does not re-grade by hand.
+3. **Feed both runs to `eval/cost_per_correct.py`** (Part 1) with
+   the clinic's real monthly volume — not 100 questions, the
+   number the clinic actually asks. Fixed costs only matter at
+   real volume: the $75 AI Search index is 60× the story at 1,000
+   questions a month and rounding at 100,000.
+4. **Write the decision down with the numbers attached.** The
+   output is not "Azure is better" — it is a table, a volume,
+   and a sentence: "at 1,000 questions a month, Groq costs
+   $0.0014 per correct answer and Azure $0.088; we stay on Groq
+   because the 7 extra correct answers per 100 are worth less
+   than $0.08 each to this clinic." A decision without the volume
+   it was made at is a decision that goes stale silently.
+
+### What the script prints, and how to read it
+
+```text
+$ python eval/cost_per_correct.py \
+      --runs eval/runs/groq-2026-12-02.json eval/runs/azure-2026-12-02.json \
+      --questions-per-month 1000
+groq: 17/20 correct, $1.20/mo at 1000 q/mo, $0.0014 per correct answer
+azure: 18/20 correct, $81.00/mo at 1000 q/mo, $0.0900 per correct answer
+```
+
+Read it as a price list for correctness, not a league table. Azure
+answers one more question in twenty correctly, and charges $79.80 a
+month for that one question. Whether that is a bargain depends
+entirely on what a correct answer is worth — the decision rule
+from Part 1: value of one correct answer × extra correct answers
+per month > extra cost per month. For the physio clinic, one
+correct after-hours answer that becomes a booking is worth far
+more than $0.09 — but only the answers that become bookings count,
+and the booking conversion is measured in the booking capture
+(Physio case, commit 3), not in the eval. Until the clinic knows
+its conversion rate, the honest decision is to stay on the cheap
+provider that clears the quality gates, and to re-run the
+comparison when the volume or the conversion rate changes.
+
+### When the numbers disagree with the assumption
+
+Three results, three responses — decide before running, not after:
+
+- **The cheap provider fails a gate.** Recall@5 under 0.80, or a
+  faithfulness failure. The comparison stops: the cheap provider
+  is not an option at any price, and the fix is retrieval or
+  chunking, not a different model. A provider that invents facts
+  is not "cheaper", it is broken.
+- **The expensive provider is barely better.** One extra correct
+  answer in twenty, at 60× the cost per correct. Stay, and write
+  down the volume at which the answer changes (solve the Part 1
+  inequality for questions per month). That volume is the revisit
+  trigger — cheaper than a calendar reminder, and it fires only
+  when the facts change.
+- **The expensive provider is much better.** Five or more extra
+  correct per hundred, and the value of a correct answer is known
+  (a booking, a resolved ticket). Switch — and re-run the golden
+  set on the new provider the same week, because the number that
+  justified the switch is the number that has to survive contact
+  with production.
+
+### The traps, again, because they are easy to fall into
+
+- **Grading one provider with a lenient judge.** The judge is the
+  same prompt, same model, same rubric for both runs. If the judge
+  changes between runs, both runs are re-graded.
+- **Measuring at demo volume.** Cost per correct answer at 20
+  questions is a rounding exercise. The script takes
+  `--questions-per-month` for a reason — run it at the clinic's
+  volume, and again at 10× that volume, so the decision shows its
+  sensitivity instead of hiding it.
+- **Treating the comparison as a one-off.** A model version bump,
+  a price change, or a new chunking strategy re-opens it. The
+  trigger list from Part 1 stands: re-measure on a change, not on
+  a schedule.
+
+### What this does not decide, repeated deliberately
+
+Part 1 listed latency, data residency and operational cost as
+separate columns. Part 2 adds one more: **the cost of being wrong
+in a way the gates cannot see.** The golden set grades the
+questions the clinic imagined; production asks the ones it did
+not. A provider can win the comparison and still fail on the
+unimagined question — which is why the eval set grows from real
+traces (RAG Evaluation, Part 5) and why a switch is followed by a
+week of watching real runs, not a celebration.
+
 ### What I will add next in this file
 
-- Part 2: run the comparison for real on the Medical AI golden
-  set — both providers, same day, one table of cost per correct
-  answer, and the switch-or-stay decision that follows from it.
+- Part 3: the other columns — latency budgets and data residency
+  as priced constraints, so the decision table has a row for
+  "correct, fast, legal" instead of only "correct, cheap".
