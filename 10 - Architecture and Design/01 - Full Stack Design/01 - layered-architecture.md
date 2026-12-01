@@ -388,9 +388,129 @@ entry point is enough, and it has one advantage a framework does
 not: the whole wiring fits on one screen, so a reviewer can see
 every dependency the system has by reading one file.
 
+## 2026-12-02 — Testing the layers: what each test is allowed to touch
+
+The 22 Nov section set the rule — dependencies point inward — the
+28 Nov section made it enforceable with a boundary check, and the
+30 Nov section put one place in charge of wiring (the composition
+root). This section answers the question all three leave open: if
+the layers are real, **where do the tests live, and what is each
+test allowed to touch?** A test that reaches through a layer to
+touch the database is not testing the layer — it is testing the
+whole system through a keyhole, slowly, and it will break for
+reasons that have nothing to do with the code it claims to cover.
+
+### The rule, per layer
+
+| Test level | What it tests | Allowed to touch | Must never touch |
+|---|---|---|---|
+| Domain tests | The business rules | Pure functions and domain types, nothing else | No database, no network, no clock, no filesystem |
+| Application tests | One use case, end to end inside the boundary | The domain, plus fakes for the store / publisher / email sender | No real infrastructure — a fake store is a ten-line class, not a test container |
+| Handler tests | Parsing, validation, status codes, the response shape | The handler with a fake application layer behind it | No real store, no real queue — a handler test that needs DynamoDB is an integration test wearing a unit test's name |
+| Composition root test | The wiring itself | The real entry point, once, as a smoke test | No business assertions — if the root test checks a business rule, the rule lives in the wrong place |
+
+The shape of the rule is the same as the layer rule: a test may
+reach inward, never outward. A domain test reaches nothing. An
+application test reaches the domain and its fakes. Only the
+composition root test reaches the real infrastructure — and there
+is exactly one of those per entry point, marked slow, run on every
+push but not on every save.
+
+### Worked example: the async user registration API
+
+The registration flow from the AWS case has four pieces, and each
+one has a natural test home:
+
+- **Domain — the email and idempotency rules.** `shared/models.py`
+  in the Azure case has no Azure imports, so its tests need no
+  fixtures at all: an invalid email is rejected, a duplicate
+  idempotency key is refused, `pending -> active` is the only
+  transition the state machine allows. These tests run in
+  milliseconds and never fail because a network was slow.
+- **Application — the register use case.** The handler's
+  orchestration (validate, write pending user, publish event,
+  return 202) is tested with a fake store and a fake publisher —
+  two in-memory classes that record what they were called with.
+  The test asserts the store received a pending user and the
+  publisher received one event, and that a duplicate key writes
+  nothing twice. No DynamoDB, no SQS, no credentials.
+- **Handler — the HTTP boundary.** One test per status code: 202
+  on a valid body, 400 on a bad email, 409 on a duplicate, 400 on
+  invalid JSON. The store behind the handler is the same fake. A
+  handler test that fails tells you the boundary is wrong, not
+  that the database is down — and that distinction is the whole
+  point of the separation.
+- **Composition root — one smoke test.** Start the real entry
+  point, send one registration, assert a 202 comes back. It
+  touches the real table and the real queue, so it runs against a
+  local emulator or a throwaway environment, and it is the only
+  test allowed to be slow. If it fails, the wiring is wrong — a
+  missing environment variable, a wrong table name — and nothing
+  else is a suspect.
+
+The same shape fits the NodeJS BookingApi: `validate.js` is domain
+and is tested with no server at all; the server is tested with a
+fake store passed into `createServer` (the composition root already
+receives its config — the next step, from the 30 Nov note, is
+passing the store in too, so a test can hand it a temp directory
+without the server knowing what a filesystem is); the persistence
+itself is tested in `store.js` alone, against a temp file.
+
+### Fakes live in one place, and they are boring on purpose
+
+A fake is a class that records calls and returns canned answers.
+It is not a mock framework, and it is not clever:
+
+- **One fake per port, shared by every test.** The fake store is
+  used by the application tests and the handler tests. Two fakes
+  for the same port will drift apart, and a test will pass
+  against one and fail against the other — the same drift the
+  26 Nov note warned about for shared rules in vertical slices.
+- **A fake never contains a business rule.** If the fake store
+  enforces "stock never goes below zero", the rule is tested
+  against the fake's copy of it, not the real one. The rule lives
+  in the domain or the store; the fake just stores what it is
+  given and returns what it was told to return.
+- **A fake that needs configuration is a smell.** If the test has
+  to teach the fake how to behave for this one case, the boundary
+  is wrong — the handler is asking the store a question the store
+  should not be asked. Fix the boundary, not the fake.
+
+### The failures this catches, and the ones it does not
+
+Testing per layer catches the wiring mistakes that a single
+end-to-end test hides: a handler that builds its own store (the
+30 Nov failure mode) cannot be tested without the database, so
+the test suite itself reports the violation — the handler test
+needs a live database, which is the test telling you the boundary
+is broken. A domain rule tested only through the HTTP layer fails
+for HTTP reasons (a serialisation bug) and the team debugs the
+wrong layer for an hour.
+
+What it does not catch: the layers can each be correct and the
+system still wrong, because the contract between two layers was
+never written down. The composition root smoke test is the only
+test that exercises the real wiring, and one smoke test per entry
+point is the minimum, not the ideal — a contract test per port
+(the store really does reject a duplicate key, the queue really
+does deliver the event) belongs in the integration suite, run
+against the emulator before every deploy.
+
+### The speed rule
+
+Domain and application tests run in under a second for the whole
+suite, on every save. Handler tests run in seconds, on every
+commit. The composition root smoke test runs in tens of seconds,
+on every push. If a unit test takes seconds, it is touching
+something it should not be — find the network call, the sleep,
+or the real filesystem, and move it behind a fake. A slow test
+suite is not a minor annoyance; it is the reason developers stop
+running the tests, and a test suite nobody runs is documentation
+with a green badge.
+
 ### What I will add next in this file
 
-- Testing the layers: where the tests live for each layer, and
-  what a test at each level is allowed to touch (domain tests
-  touch nothing, handler tests use fakes, and only the composition
-  root test touches the real infrastructure).
+- Ports and adapters (hexagonal architecture): the same layers
+  with the dependency arrow made explicit — the domain defines
+  the ports, infrastructure provides the adapters — and when
+  that shape earns its extra indirection over plain layers.
