@@ -509,7 +509,163 @@ one business day is an incident, not a mode of operation. Revisit
 when a second region exists — the levels change when the system can
 fail over instead of degrading."
 
+## 2026-12-03 — Part 5: cost-aware architecture — spending on purpose
+
+Part 1 priced the nines — each extra nine costs roughly 10x the
+previous one — and Part 4 priced degradation levels, which are
+also cost levels: shedding the expensive LLM path first is a cost
+decision as well as a resilience one. This part makes cost a
+design constraint from the start, not a bill that arrives
+afterwards. A system designed without a cost budget will have its
+cost decided by its traffic, and traffic is the least reliable
+architect.
+
+### Cost as a design constraint, not a bill afterwards
+
+Every design decision has a cost line, and the design doc should
+carry it: expected monthly cost at current volume, and at 10x
+volume. The architecture review asks two questions — "what does
+this cost?" and "what does it cost at 10x?" — because a design
+that is cheap at 1,000 requests a month and ruinous at 100,000
+is a design with a cliff in it, and cliffs are found in the
+review or in the invoice. The numbers do not have to be exact;
+they have to be written down, with the assumptions beside them,
+so that the month the bill doubles, someone can say which
+assumption changed.
+
+### Per-request cost budgets
+
+Unit economics turns a monthly bill into a design signal. For
+each request type, add up the priced parts — compute
+milliseconds, database reads, vector search, model tokens — and
+set a budget:
+
+| Request | Priced parts | Budget | Why |
+|---|---|---|---|
+| Register a user | API Gateway + Lambda + DynamoDB write + queue message | $0.001 | High volume, low value per request |
+| Answer a clinic question | Retrieval + model tokens + trace write | $0.02 | The answer is the product; the budget is the margin |
+| Generate a thumbnail | Function + storage write | $0.005 | Background work; cheap or it is not worth doing |
+
+A request that exceeds its budget is a design failure, not a
+billing surprise: the fix is in the design — cache the repeated
+question, shrink the retrieval, batch the thumbnail — not in the
+billing console. And the budget is measured, not assumed: the
+trace from the Provider notes (Part 6) already records tokens,
+cost and latency per call, which is the raw material for the
+per-request number.
+
+### Scaling cost curves — scale-to-zero vs always-on
+
+Cost does not scale smoothly; it scales in the shape of the
+compute you chose:
+
+| Shape | Cost at zero traffic | Cost at peak | When it wins |
+|---|---|---|---|
+| Serverless, scale-to-zero | ~$0 | Per-request, linear | Bursty or spiky traffic; the register API at 3 am costs nothing |
+| Containers, always-on | The whole fleet, 24/7 | Flat until the next instance | Steady traffic; the fleet is never idle |
+| Provisioned / reserved | Paid upfront, idle or not | Cheapest per unit | Predictable baseline; the 80% that is always there |
+| On-demand | $0 | Most expensive per unit | The spike above the baseline |
+
+The trap is mixing the shapes without noticing: an always-on
+fleet in front of a scale-to-zero function pays for idle twice,
+and a scale-to-zero function behind a spiky workload pays cold
+starts that break the latency budget (Provider notes, Part 3).
+The usual answer is a blend — reserved capacity for the steady
+baseline, on-demand or serverless for the spike — and the blend
+is written in the design doc with the numbers, not discovered
+from the bill.
+
+### Trading availability for cost, deliberately
+
+Part 1's table says each nine costs roughly 10x. The cost-aware
+version of that table asks what the nine is worth:
+
+| Trade | What you save | What you give up | When it is right |
+|---|---|---|---|
+| Single region, not multi-region | The whole second region | Surviving a region outage | RTO is 4 hours and no contract demands more (Part 1's decision record) |
+| Async replication, not sync | Write latency and cross-region cost | RPO zero — you can lose the replication lag | 15 minutes of data loss is priced and accepted |
+| Cached answers, labelled stale | Model calls on repeated questions | Freshness — the answer is yesterday's | Prices and hours, not medical advice |
+| Degraded mode instead of full service | The expensive path (Part 4) | The full answer, for a while | The template answer keeps the promise |
+
+The trade is deliberate when it is written down with its price
+on both sides — the money saved and the outage or staleness
+accepted. It is drift when the system quietly runs cheaper than
+the design promised and nobody can say what was given up.
+
+### FinOps guardrails — the controls that make the budget real
+
+A budget without a control is a hope. Five controls, in order of
+value:
+
+- **Tagging.** Every resource carries `service`, `owner` and
+  `environment`. Untagged spend is unowned spend, and unowned
+  spend is never questioned — tag enforcement at deploy time, not
+  a monthly cleanup.
+- **Budgets and alerts.** A monthly budget per service, an alert
+  at 80% (a warning to the owner), an alert at 100% (a page), and
+  a forecast alert — the bill that *will* exceed the budget is
+  more useful than the one that already has.
+- **Anomaly detection.** A 3x spike in a day is an incident, not
+  a bill: a leaked provider key (Security notes, Part 4) spends
+  money the same way a bug does, and the cost alert is often the
+  first signal.
+- **A spend cap that degrades, not one that cuts off.** A hard
+  cap that stops the service is an outage you scheduled — the
+  cost-aware version is Part 4's degradation: shed the expensive
+  path first, keep the register path running, and page the owner.
+- **Showback per tenant and per service.** The clinic sees what
+  the assistant costs per booking, the way Part 1 priced cost per
+  correct answer. A cost nobody sees is a cost nobody manages.
+
+And the review: 15 minutes a week, the owner present, the bill
+on the screen. A cost review without the owner is a report
+nobody reads.
+
+### Worked mapping
+
+- **Async User Register API.** Serverless scale-to-zero fits
+  bursty registrations: the API costs nearly nothing at 3 am and
+  scales linearly at launch. Provisioned capacity would idle
+  through the night. The per-request budget is $0.001; the
+  welcome-email path is the first thing shed under load (Part 4),
+  which is also the first cost shed.
+- **Medical AI Assistant.** Token cost dominates, so the
+  per-answer budget of $0.02 is the control that matters — and the
+  cheapest way to meet it is caching repeated questions, labelled
+  stale (Part 4), because a question the clinic answered yesterday
+  should not cost a model call today. The provider key's spend is
+  watched by the anomaly alert, because a leaked key spends
+  before anyone notices the leak.
+- **Thumbnail pipeline.** Batch processing off-peak, on
+  scale-to-zero functions: the work is delay-tolerant, so it runs
+  when compute is cheapest, and the upload — the promise — never
+  waits for it (Part 4).
+
+### Checklist before the next deploy
+
+- [ ] Expected monthly cost written in the design doc, at current
+      volume and at 10x
+- [ ] Per-request cost budget set per request type, and measured
+      from the trace
+- [ ] Every resource tagged with service, owner and environment;
+      untagged spend alerts
+- [ ] Budget alerts at 80% and 100%, plus a forecast alert, with
+      a named owner
+- [ ] Cost review in the calendar, weekly, 15 minutes, owner
+      present
+
+### Decision record: cost budgets for the two systems
+
+"We budget $0.001 per registration and $0.02 per clinic answer,
+measured from the per-call trace, reviewed weekly. The register
+API runs scale-to-zero because its traffic is bursty; the
+assistant caches repeated questions because token cost dominates.
+We stay single-region because the second region costs more than
+the rare region outage it prevents (Part 1). Revisit when monthly
+volume passes 10x, or when a tenant asks for a cost report — that
+is a showback conversation, not an incident."
+
 ### What I will add next in this folder
 
-- Part 5: cost of reliability — what each nine costs, and when to
-  stop buying them.
+- Part 6: observability for failure — SLIs, SLOs and error
+  budgets: knowing you are failing before your users tell you.
