@@ -459,7 +459,159 @@ missed filter fails closed (empty result, not a leak). Revisit when
 a tenant asks for their own database, or when a regulator does —
 that is a sales conversation, not an incident."
 
+## 2026-12-03 — Part 4: secrets and credential lifecycle — from issue to revocation
+
+Part 1 said "secrets never travel with the code", Part 2 applied
+the same discipline to tokens, and the 2026-11-29 note covered
+where each secret lives, how it is rotated, and where it leaks
+through logs. This part is the frame those pieces sit in: every
+credential — secret, key, certificate, service principal — has a
+lifecycle, five phases from issue to retirement, and a credential
+whose lifecycle nobody owns is a credential that is still valid
+a year after the person who created it left. Rotation is one phase
+of the lifecycle, not the whole of it.
+
+### The five phases
+
+| Phase | What happens | Owned by | Ends when |
+|---|---|---|---|
+| Issue | Created with least privilege, named owner, expiry set at creation | The service owner | The credential exists |
+| Use | Read from the secret store, never copied, every read logged | The running service | — |
+| Rotate | Replaced on schedule, two versions live side by side | The owner, on the schedule | The old version is revoked |
+| Revoke | Invalidated immediately, on incident or departure | Whoever finds the leak | The credential stops working |
+| Retire | Deleted from the store, confirmed no reader still needs it | The owner | Nothing references it |
+
+Three rules follow from the table. First, **expiry is set at
+issue, not discovered later**: a credential created without an
+expiry date is a credential that will be valid forever, because
+nobody will remember to end it. Second, **every credential has a
+named owner** — a person, not a team — because a rotation schedule
+owned by "the team" is a schedule nobody runs. Third, **retire is
+a phase, not an afterthought**: a revoked credential that stays
+in the store is a credential someone will re-enable by mistake.
+
+### Short-lived credentials: the rotation you do not have to do
+
+The best rotation schedule is the one that does not exist.
+Short-lived credentials — issued for minutes, not months — make
+rotation automatic, because the credential dies on its own:
+
+- **Managed identity / IAM role.** The function authenticates as
+  itself (Part 1's rule); there is no stored secret at all, and
+  nothing to leak, rotate, or paste into a chat message.
+- **Workload identity federation / OIDC.** The deployment
+  pipeline, or the function, presents an identity token to the
+  cloud and receives a short-lived access token in return — no
+  long-lived service-principal secret stored in CI.
+- **Cloud STS tokens.** A service that needs temporary access to
+  another account or resource asks for a token that lasts
+  15 minutes and is scoped to one action, instead of holding a
+  permanent key.
+
+The limit is honest: a third-party provider key (Groq, SendGrid)
+cannot be short-lived, because the provider issues long-lived
+keys. Those are the credentials that keep the rotation schedule
+— and the schedule is the price of using a provider that does not
+offer federation. Every secret replaced by a managed identity is
+one rotation schedule deleted, and one leak that cannot happen.
+
+### The credential inventory — you cannot rotate what you cannot list
+
+The inventory is a table, kept with the code, reviewed quarterly:
+
+| Credential | Owner | Scope | Expires | Last rotated | Last used |
+|---|---|---|---|---|---|
+| Groq API key | Allen | Model calls, clinic assistant | 90-day rotation | 2026-11-15 | Yesterday |
+| APIM subscription key | Allen | Register API gateway | 90-day rotation | 2026-11-20 | Today |
+| SendGrid key | Allen | Welcome emails | 90-day rotation | 2026-10-30 | Today |
+
+The test of the inventory is the question "is there a credential
+not on this list?" — and the honest answer is usually yes, which
+is why the list is built by auditing the secret store and the
+deployment settings, not by asking the team to remember. A secret
+with no owner, no expiry and no last-used date is a secret that
+has been valid since before anyone can remember, and it is the
+first one to rotate. "Last used" matters: a credential unused for
+90 days is a credential to retire, not to rotate — rotation
+preserves access nobody needs.
+
+### When a secret leaks — the runbook
+
+A leak is discovered in one of four ways: the secret scanner on a
+PR, a key in a log, a repo that went public, or a teammate's
+laptop. The response is the same every time, and the order is the
+point:
+
+| Step | Time | Action |
+|---|---|---|
+| 1. Revoke | Minutes | Revoke the credential and issue a replacement. The investigation can wait; the validity of the secret cannot. |
+| 2. Contain | Minutes | Put the new credential in the secret store, redeploy or restart the services that read it, confirm they work on the new secret. |
+| 3. Audit | Hours | Who used the old credential? The secret-store read log, the provider's usage log, anomalous calls — a read from an identity that never reads secrets is an incident (2026-11-29 note). |
+| 4. Scope | Hours | What could the old credential reach? One service's database, or the whole account? The blast radius is set by the scope granted at issue — which is why least privilege at issue matters. |
+| 5. Fix the path | Days | Find how it leaked — the committed file, the log line, the screenshot — and close it: scanner rule, log redaction, gitignore. |
+| 6. Tell | Days | If customer data may have been reached, the disclosure follows the clinic's breach process. "We rotated it" is not the same as "nothing was accessed". |
+
+The mistake is step order: investigating before revoking. Every
+minute spent understanding the leak is a minute the leaked key
+is still live, and the attacker does not need the investigation
+to finish. Rotate first, investigate second — the 2026-11-29 note
+said the same, and it bears repeating because it is the step
+teams skip under pressure.
+
+### Service-to-service credentials
+
+When the API calls another service, the credential is the
+service's own, not the user's — Part 2's confused-deputy rule.
+The design, in order of preference:
+
+1. **Managed identity / IAM role.** No stored credential, no
+   rotation, no leak. The default for cloud-to-cloud calls.
+2. **Mutual TLS.** Each service holds a certificate, issued by
+   the team's own CA, short-lived and auto-renewed. The cost is
+   running the CA; the payoff is that a stolen certificate dies
+   in hours, not months.
+3. **Per-service secret, scoped to one thing.** Where neither of
+   the above exists, each service gets its own credential, scoped
+   to the one resource it needs. Never one shared key for all
+   services: one leak compromises every service, and rotating it
+   breaks every service at once.
+
+The shared API key is the anti-pattern to name in review: it
+looks simple, and it couples the blast radius of every service to
+the weakest one.
+
+### Worked mapping — the two systems in this collection
+
+- **Async User Register API.** The Lambda / Function reads Cosmos
+  DB and the queue through managed identity — no stored credential
+  in the function at all. The APIM subscription key is the one
+  stored secret, rotating on the 90-day schedule, and it is the
+  first entry in the inventory above. The welcome-email key
+  (SendGrid) is the one that cannot be a managed identity, and the
+  leak runbook for it is: revoke the key, issue a new one, check
+  the SendGrid usage log for sends the clinic did not make.
+- **Medical AI Assistant (RAG).** The provider key is the most
+  dangerous secret in the system: it can spend money and it can
+  be used to call the model with the user's documents. Its scope
+  is the model call only, its rotation is on the 90-day schedule,
+  and its leak runbook starts with the provider's usage log —
+  because spend is the fastest signal that a leaked model key is
+  being used. The MongoDB connection string is read by the API
+  only, from the secret store; the frontend never sees it.
+
+### Checklist before the next deploy
+
+- [ ] Credential inventory lists every credential, with owner,
+      scope, expiry and last-used date
+- [ ] Rotation schedule exists per credential, with a named owner
+- [ ] Short-lived credentials (managed identity, OIDC) used
+      wherever the platform supports them
+- [ ] Leak runbook written, and rehearsed in a game day
+      (Cloud notes, Part 3) — revoke a test credential and
+      confirm the calls fail
+- [ ] Secret-store read log reviewed after the deploy
+
 ### What I will add next in this folder
 
-- Part 4: authorisation at the resource — BOLA and object-level
+- Part 5: authorisation at the resource — BOLA and object-level
   checks: the id in the URL is not proof the caller owns it.
