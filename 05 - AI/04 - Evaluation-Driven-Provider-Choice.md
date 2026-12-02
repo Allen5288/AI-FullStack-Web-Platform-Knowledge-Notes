@@ -277,8 +277,174 @@ unimagined question — which is why the eval set grows from real
 traces (RAG Evaluation, Part 5) and why a switch is followed by a
 week of watching real runs, not a celebration.
 
+## Part 3 — Latency and residency: "correct, fast, legal" (2026-12-03)
+
+Parts 1 and 2 priced correctness. Part 1 deliberately left two
+columns out of the decision — latency (a slow correct answer loses
+the customer who asked at 11 pm) and data residency (a cheap
+provider in the wrong region is not an option). Today those two
+columns join the table, and the decision becomes "correct, fast,
+legal" instead of only "correct, cheap". The method does not
+change: same golden set, same day, same gates — the new columns
+are measured the same way the cost column was, and a provider
+that fails either column is out, whatever its cost per correct
+answer.
+
+### The latency column — measure the distribution, not the average
+
+Two numbers per provider, per run, both as distributions:
+
+- **Time to first token (TTFT):** how long before the user sees
+  anything. For an interactive chat this is the number the user
+  feels — a 2-second TTFT with a fast stream feels instant; a
+  10-second TTFT feels broken, even if the total time is the same.
+- **Total response time:** first token to last token. This is the
+  number the batch job and the timeout budget care about.
+
+Record p50 and p95 for both, never the mean. The mean hides the
+tail, and the tail is where the user experience lives: a provider
+with a 1-second mean and a 12-second p95 will produce one visibly
+broken answer in twenty, and those are the answers the customer
+remembers. Measure on the same golden set, back to back, the same
+as cost — latency measured on a quiet Tuesday is not the latency
+the clinic gets on a busy Monday night. And record the conditions
+alongside the numbers: model version, region, time of day,
+concurrent load. A latency number without its conditions is a
+rumour.
+
+### The latency budget — decided by the user, not the provider
+
+A budget is a threshold the answer must clear, set from what the
+user will tolerate:
+
+| Use | Budget (p95 total) | Why |
+|---|---|---|
+| Interactive chat (after-hours) | 3 seconds | The user is waiting, on a phone, at night |
+| Interactive chat (in-hours) | 5 seconds | The user is waiting, but a receptionist is the fallback |
+| Batch job (nightly reports) | 30 seconds, or no budget | Nobody is watching; throughput matters, not latency |
+
+The budget turns latency from a preference ("faster is better")
+into a gate ("slower than 3 seconds is not an option for this
+use"). A provider that is cheap per correct answer and misses
+the budget for interactive chat is not the cheap option — it is
+not an option at all for that use, and it may still be the right
+option for the batch job, where the same latency is irrelevant.
+That is the point of the column: the same provider can win one
+use and lose another, and the table should show it.
+
+### How latency changes the decision
+
+Extend the Part 1 decision rule with the budget: count only the
+correct answers that arrive inside the budget.
+
+```
+usable correct answers = correct answers with p95 total inside budget
+cost per usable correct answer = monthly cost / usable correct per month
+```
+
+For the physio clinic, a correct answer that arrives in 12
+seconds at 11 pm is not worth the same as one that arrives in
+2 seconds — the patient has already closed the chat. The latency
+cost does not appear on the invoice; it appears as abandoned
+sessions, unbooked appointments, and a receptionist fielding the
+same question the next morning. That is why the metric is "cost
+per usable correct answer" for the interactive path, and plain
+"cost per correct answer" for the batch path — two uses, two
+metrics, one table.
+
+### The residency column — where the data goes
+
+Residency is a legal constraint before it is a technical one.
+Australian health information is sensitive information under the
+Australian Privacy Principles, and the clinic is accountable for
+where it goes — sending a patient's question to a model hosted
+overseas is a disclosure, and the clinic has to be able to say
+where the data went, how long it stayed there, and whether it
+was used to train a model. For each provider, record four facts,
+from the provider's own documentation and data-processing
+addendum — not from the marketing page:
+
+| Fact | What to check |
+|---|---|
+| Inference region | Which region actually runs the model call |
+| Data stored, and where | Prompts, completions, logs — stored, and in which region |
+| Retention | How long stored data is kept, and whether it can be deleted |
+| Training use | Whether customer data is used to train models, and how to opt out |
+
+Two rules for reading the answers. First, the region list changes:
+a provider with no Australian region today may have one next
+quarter, and a provider that stores prompts in-region may move
+its logging elsewhere — re-check on a version change, the same
+trigger list as Part 1. Second, "region" and "residency" are not
+the same promise: a provider can run inference in Australia and
+still send logs or support tickets overseas. Read the addendum,
+not the region dropdown.
+
+### When no provider with an Australian region clears the gates
+
+This is the real case for a small clinic, and it has four honest
+answers, in order of preference:
+
+1. **Split the workload by sensitivity.** Non-personal questions
+   (opening hours, services, prices) go to the fast offshore
+   provider; anything with personal or health detail stays on
+   the Australian provider, even if it is slower or dearer. The
+   routing is by data type, not by user — and it is enforced in
+   the API, not left to the prompt.
+2. **Minimise what is sent.** Redact names, dates of birth and
+   clinical detail before the call, so the offshore provider
+   never sees personal data at all. The retrieval layer already
+   filters by clinic (tenant isolation, Security notes Part 3);
+   the same discipline applies to the prompt.
+3. **Use the Australian provider for the interactive path only,**
+   and the offshore provider for batch work on de-identified
+   data, where the residency question is different because the
+   data is not personal.
+4. **Do not choose the offshore provider for personal data and
+   hope nobody asks.** "Nobody asked" is not a compliance
+   position, and it is discovered at the worst possible time —
+   after a breach, or after a patient asks where their data went.
+
+### Worked example — the clinic's decision table, extended
+
+Illustrative numbers, same method as Part 1 — measure them
+before quoting them:
+
+| Provider | Cost per usable correct* | p95 total | Inference region | Verdict |
+|---|---|---|---|---|
+| Groq LLaMA 3 + Pinecone | ~$0.0014 | 1.8 s | Check current region list | Interactive chat: wins — inside the 3 s budget, cheapest |
+| Azure GPT-4o + AI Search | ~$0.088 | 4.2 s | Australia East | Interactive chat: fails the 3 s budget; batch: wins on quality |
+
+\* "Usable" means correct and inside the interactive budget of
+3 seconds p95. At 1,000 questions a month the Azure row is still
+about 60x the cost per usable correct answer — and now there is a
+second reason to stay on Groq for chat, not just price. For the
+nightly batch job the budget is 30 seconds, both providers clear
+it, and the comparison returns to plain cost per correct answer —
+where the 7 extra correct answers per 100 may be worth $0.08
+each, because a batch answer is never abandoned mid-sentence.
+
+### The rules, again, for the two new columns
+
+- **Same golden set, same day, same conditions.** Latency
+  measured at different loads is not a comparison.
+- **Budget first, measurement second.** Decide the latency budget
+  from the user before measuring, or the fastest provider wins
+  by default and the budget is written to match it afterwards.
+- **Residency is checked, not assumed.** Region, storage,
+  retention, training use — four facts, from the addendum, dated.
+- **Re-measure on a change.** Model version, price, region list,
+  or a new data type entering the prompt — any of them re-opens
+  the comparison.
+
+### What this does not decide
+
+Operational cost: the human and platform cost of running a
+provider — managed backups, on-call, the engineering time a cheap
+API consumes. That is the last column, and Part 4 prices it.
+
 ### What I will add next in this file
 
-- Part 3: the other columns — latency budgets and data residency
-  as priced constraints, so the decision table has a row for
-  "correct, fast, legal" instead of only "correct, cheap".
+- Part 4: operational cost — the human and platform cost of
+  running each provider, and the day a cheap API costs more in
+  engineering time than a managed service.
