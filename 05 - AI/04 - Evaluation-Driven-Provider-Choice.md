@@ -443,8 +443,171 @@ Operational cost: the human and platform cost of running a
 provider — managed backups, on-call, the engineering time a cheap
 API consumes. That is the last column, and Part 4 prices it.
 
-### What I will add next in this file
 
-- Part 4: operational cost — the human and platform cost of
-  running each provider, and the day a cheap API costs more in
-  engineering time than a managed service.
+
+## 2026-12-04 — Part 4: operational cost — the price of running a provider
+
+Parts 1–3 priced what the provider charges. They did not price
+what the provider costs. The invoice is the smaller half of the
+bill for a small team: the larger half is the engineering time
+spent integrating, maintaining, watching and fixing the provider.
+A provider that is cheap per correct answer (Part 1) and fast
+enough (Part 3) can still be the expensive choice, if it costs
+the team a day a month to keep alive.
+
+### What counts as operational cost
+
+Four kinds, all real, only one of them on the invoice:
+
+- **Integration and maintenance.** The adapter (Provider notes,
+  Part 1), the retry and fallback logic (Part 2), the
+  structured-output validation (Part 3). A provider whose API
+  changes shape or retires a model version charges the team a
+  maintenance day, and the day is not on the invoice.
+- **Incident response.** The provider goes down or rate-limits
+  below its documented threshold. Somebody notices, diagnoses,
+  switches to the fallback and writes the note. On-call time is
+  operational cost, priced like feature work — it displaces it.
+- **Watching.** The eval re-run on every version change (Part 1's
+  trigger list), the residency re-check (Part 3), the latency
+  re-measurement, the cost review (Cloud notes, Part 5). Each is
+  small; together they are a standing commitment per provider —
+  two providers means two of everything.
+- **The managed-service premium, honestly.** The $75 AI Search
+  index from Part 1 is not $75 of search — it is search plus
+  backups, scaling, patching and a support channel the team does
+  not have to staff. The comparison is not $75 against $0; it is
+  $75 against the hours the team spends doing what the $75 buys.
+
+### The ops ledger — example hours, measure your own
+
+The numbers below are examples to show the method, not
+measurements — replace them with the team's real hours:
+
+| Ops task (per month) | Groq + Pinecone (self-managed) | Azure GPT-4o + AI Search (managed) |
+|---|---|---|
+| Index / retrieval upkeep | 4 h — chunking, re-indexing, relevance checks | 0.5 h — managed index, check the dashboard |
+| Version-change re-eval | 2 h per change — re-run the golden set (Part 2) | 2 h per change — same golden set, same gates |
+| Incident response | 2 h — no status-page SLA, diagnose from logs | 1 h — status page, support channel, documented limits |
+| Residency / compliance re-check | 1 h — re-read the addendum (Part 3) | 1 h — same check, different addendum |
+| Total, example | ~9 h/month | ~4.5 h/month |
+
+At an example loaded rate of $100 per engineering hour — an
+example, replace it with the real rate — the self-managed path
+costs about $900 a month in ops time and the managed path about
+$450. At 1,000 questions a month that is $0.90 per question of
+ops cost on the Groq path against $0.45 on the Azure path, while
+the invoice difference from Part 1 was $0.0014 against $0.088 per
+correct answer. The ops cost dwarfs the invoice cost at this
+volume, on both sides: at low volume, the decision is about the
+team, not the token price.
+
+### Total cost per correct answer — the Part 1 formula, finished
+
+```
+total cost per correct answer = (monthly invoice + ops hours x rate)
+    / (correct answers per month)
+```
+
+Worked with the example numbers, at 1,000 questions a month
+(85% and 92% correct — Part 1's illustrative counts):
+
+- Groq: ($1.20 + $900) / 850 = **about $1.06 per correct answer**
+- Azure: ($81.00 + $450) / 920 = **about $0.58 per correct answer**
+
+The ranking flips. On invoice alone, Groq was about 60x cheaper
+per correct answer; with operational cost included at this volume,
+Azure is about half the total cost — because the managed index
+buys back more engineering time than its $75 costs. The flip is
+not the conclusion; the conclusion is that the ranking depends on
+the ops ledger, and a team that does not keep one is deciding on
+a third of the cost. And the flip flips back at volume: ops hours
+are mostly fixed, so at 100,000 questions a month the $900 and
+$450 become $0.009 and $0.0045 per question, and the invoice
+dominates again. Fixed ops cost behaves like the $75 fixed invoice
+cost in Part 1 — it dominates at low volume and vanishes at high
+volume. The volume where the ranking changes is a number to solve
+for, not a feeling to argue about.
+
+### The "cheap API, expensive team" failure mode
+
+A provider becomes expensive in the ways that never appear on
+the invoice: no status page or support SLA, so the team diagnoses
+an outage from its own logs; silent breaking changes, so the
+first news of a retired model version is a failed eval; docs that
+lag the API, so the documented limit is not the enforced limit;
+and a fallback whose rate limit was never tested under load — a
+fallback that cannot take the traffic is a second outage, not a
+rescue. The test for all four is the game day (Cloud notes,
+Part 3): block the primary provider and watch the fallback take
+over. A provider whose failure modes have never been rehearsed is
+a provider whose operational cost is unknown — and unknown cost
+is not zero cost.
+
+### Exit cost — price leaving before you arrive
+
+Switching providers costs money that neither invoice shows:
+re-indexing the vector store, re-running the golden set (Part 2),
+re-writing the adapter (Provider notes, Part 1), re-checking
+residency (Part 3), and a week of watching real runs after the
+switch. The provider abstraction makes the switch cheaper — one
+interface, two adapters — but it does not make it free. Price the
+exit before the entry: a provider that is cheap to join and
+expensive to leave is cheap only until the day you need to leave.
+Amortise the exit cost over the expected stay — spread over a
+year it is small; spread over a month, it decides the switch.
+
+### The decision rule, finished
+
+Extend the Part 1 rule with the two new terms: switch when the
+value of the extra correct answers beats the extra invoice cost,
+the extra ops cost, and the exit cost over the months of stay.
+The four-column decision table is now complete:
+
+| Column | Question | Fails when |
+|---|---|---|
+| Correctness cost (Part 1) | What does a correct answer cost? | Cost per correct answer is higher than the value of being right |
+| Comparison, run for real (Part 2) | Did we measure it, or assume it? | The numbers are illustrative, not from a same-day run |
+| Latency + residency (Part 3) | Is it fast enough, and legal? | p95 misses the budget, or the data cannot go there |
+| Operational cost (Part 4) | What does running it cost the team? | Ops hours + exit cost exceed the invoice saving |
+
+### Worked mapping — the two systems in this collection
+
+- **Physio Clinic Assistant.** At the clinic's real volume — a
+  few hundred questions a month, not 100,000 — the ops ledger
+  dominates, and the managed Azure path is likely cheaper in
+  total cost per correct answer, despite the $75 index and the
+  higher invoice. The honest decision is to measure the ops hours
+  for a month (a time log, not a guess) and re-run the Part 2
+  comparison with the ledger attached — and re-run it again when
+  the clinic grows past the volume where the ranking flips.
+- **Async User Register API.** The same shape, different numbers:
+  the AWS path's ops cost is the WAF, the DLQ alarm and the
+  CloudWatch dashboard (Cloud notes, Part 5) — small, because the
+  services are managed. The lesson transfers: the services that
+  look expensive on the invoice often cost nothing in ops time,
+  and the services that look free are often the ones that page
+  the team at 2 am.
+
+### Checklist before the next provider decision
+
+- [ ] Ops ledger kept for a month: hours per task, per provider,
+      from a time log — not a guess
+- [ ] Loaded engineering rate written down, and dated (it changes)
+- [ ] Total cost per correct answer computed with the Part 1
+      formula extended — invoice + ops, over correct answers
+- [ ] The volume where the ranking flips solved for, and written
+      as the revisit trigger
+- [ ] Exit cost estimated before joining a new provider,
+      amortised over the expected stay
+- [ ] Fallback rehearsed in a game day (Cloud notes, Part 3)
+
+### What this topic decided
+
+The decision table is complete: cost per correct answer (Part 1),
+run for real on the same day (Part 2), with latency and residency
+as priced columns (Part 3), and operational cost as the last
+column (Part 4). The provider choice is now a table with four
+columns and a volume attached — not a preference, not a
+reputation, and not a single invoice line. This topic is finished;
+the next knowledge topic starts a new file.
