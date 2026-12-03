@@ -665,7 +665,180 @@ the rare region outage it prevents (Part 1). Revisit when monthly
 volume passes 10x, or when a tenant asks for a cost report — that
 is a showback conversation, not an incident."
 
+
+## 2026-12-04 — Part 6: observability for failure — SLIs, SLOs and error budgets
+
+Parts 1–5 designed for failure: how long it may last (RTO/RPO),
+how small it should be (partitions, cells), how to rehearse it
+(game days), how to degrade through it (levels), and what it may
+cost (budgets). None of that answers the question that matters at
+2 am: how do you know you are failing, before your users tell you?
+An alarm on CPU tells you the server is busy; it does not tell
+you the customer is failing. Observability for failure is the
+discipline of measuring the system the way the user experiences
+it, promising a number, and letting the gap between the promise
+and the measurement decide what the team works on next.
+
+### SLI — measure what the user feels
+
+A service level indicator is a measurement of the service as the
+user experiences it, over a window — usually a rolling 30 days.
+The rule for choosing one: it must be measurable from the user's
+side of the API. Server-side health is not an SLI; a server can
+be healthy while every answer is wrong. Four SLIs cover the
+systems in this collection:
+
+| SLI | What it measures | How it is measured |
+|---|---|---|
+| Availability | Requests that succeeded, over requests made | Successful responses / total requests, per endpoint |
+| Latency | Requests inside the budget | Share of requests with p95 total under the Part 3 budget (3 s chat, 5 s in-hours) |
+| Correctness | Answers that pass the gates | Share of answers passing Recall, faithfulness and judge agreement (RAG Evaluation, Part 5) — sampled from live traffic, not only the golden set |
+| Freshness | Data that is current | Share of reads served from data younger than the stated age; stale-labelled reads (Part 4) count as degraded, not fresh |
+
+Two things to notice. First, correctness is an SLI here, not only
+an eval metric: a 200 response with a wrong answer is a failed
+request, and the availability SLI that counts it as a success is
+lying. The eval gates are the correctness measure, run on a sample
+of live traffic — the golden set grades the questions the clinic
+imagined; live sampling grades the ones it did not (Provider
+notes, Part 2). Second, freshness is an SLI because Part 4's
+degraded mode serves stale answers on purpose: a system in
+degraded mode is failing its freshness SLI, and the budget is
+what says how long that is allowed to last.
+
+### SLO — the promise, set by the business
+
+A service level objective is the target for an SLI: "99.9% of
+register requests succeed in a rolling 30 days", "95% of clinic
+answers pass the gates", "p95 chat latency under 3 seconds for
+95% of requests". The SLO is a business decision, not an
+engineering one — the answer to "how bad may this get before it
+costs us customers?", set with the business, not in the codebase.
+Three rules: set it from the user's tolerance, not from what the
+system does today (an SLO written to match current performance is
+a description, not a promise — the latency budgets from Part 3
+are the model: 3 seconds because the user is waiting at night,
+not because the system happens to answer in 3 seconds). One SLO
+per SLI, and few of them — four SLIs, four SLOs, for the whole
+system. And the SLO is public inside the team — the on-call
+engineer, the product owner and the support inbox all know the
+number, because it decides the next argument about whether to
+ship a feature or fix reliability.
+
+### Error budget — the number that decides what the team does
+
+The error budget is what is left when the SLO is subtracted from
+perfection: a 99.9% SLO leaves a 0.1% budget — about 43 minutes of
+failure a month. The budget is spent by every failed request, and
+it turns "reliability versus features" from an argument into a
+decision: budget remaining, ship features; budget nearly spent,
+freeze features and ship reliability — fix the flakiest
+dependency, the slowest query, the retry storm; budget exhausted,
+stop shipping until it recovers. This is not a punishment; it is
+the promise working as designed. A team that ships through an
+exhausted budget has an SLO that means nothing. The budget is
+reviewed weekly, in the same 15 minutes as the cost review
+(Part 5) — one meeting, two numbers: what it costs, and whether
+it is keeping its promise. And the budget has a policy written
+down before it is first spent: "at 50% remaining, features pause;
+at 0%, deploys stop except for fixes."
+
+### Alerting on burn rate, not on CPU
+
+An alert should fire when the user is failing, not when a server
+metric crosses a line somebody guessed. The measure is the burn
+rate: how fast the error budget is being spent, against how fast
+it may be spent. Fast burn: the budget is being spent 10x faster
+than allowed — at this rate it is gone in hours. A page, now, to
+the on-call engineer, with the runbook linked from the alert.
+Slow burn: the budget is being spent 2x faster than allowed — at
+this rate it is gone in two weeks. A ticket, not a page: the
+system is degrading, not down, and the fix belongs in the week's
+work, not in the night's. And two windows, not one: a short window
+(1 hour) catches the cliff; a long window (6 hours) catches the
+slow leak. An alert on one window alone either pages for a blip
+or sleeps through a decline. The pair is the alert. And the
+negatives, which are rules: do not alert on CPU, memory or queue
+depth alone — those are causes, and the SLI is the effect; do not
+alert on a single failed request — one failure is noise; do not
+alert without a runbook link — an alert that says "the budget is
+burning" and nothing else is a message, not a procedure (the game
+day from Part 3 is where the runbook is proven to work).
+
+### What to record, per request
+
+Observability is a design decision about what is recorded, made
+before the incident, not during it. Every request carries the
+same fixed fields, so any incident can be reconstructed from
+them: the correlation id — the same id from the API through the
+queue to the worker (AWS notes, Part 6), without which the
+incident is five separate logs that may or may not be about the
+same request; the trace fields — provider, model, tokens, cost,
+latency (Provider notes, Part 6), the raw material for the
+per-request cost budget (Part 5) and the latency SLI; the outcome,
+in user terms — succeeded, failed, degraded (template answer,
+stale label), or shed (429 with Retry-After, Part 4). A log that
+records "200" for a degraded answer hides the degradation. And
+nothing secret, nothing personal: the trace never carries the
+provider key, the prompt, or the completion (Security notes,
+2026-11-29). Fixed fields, no free text, precisely so a secret
+cannot wander in through an error message.
+
+### Worked mapping
+
+- **Async User Register API.** SLIs: availability of the register
+  path (202s over requests), latency p95 under 5 seconds, queue
+  age (oldest unprocessed registration under 5 minutes). SLO:
+  99.9% availability, 99% inside the latency budget. The DLQ
+  depth is the saturation signal; the burn-rate alert pages when
+  registrations fail 10x faster than the budget allows, and the
+  runbook is the failover and rollback from the ship checklist
+  (AWS notes, 2026-12-02).
+- **Medical AI Assistant.** SLIs: correctness (share of sampled
+  live answers passing the gates), latency p95 under 3 seconds
+  for chat, freshness of the retrieval index. SLO: 95% of answers
+  pass the gates — lower than the register path, because an answer
+  is a judgement and a registration is a transaction. The provider
+  fallback (Provider notes, Part 2) is the saturation signal's
+  answer: when the primary provider's latency rises, the budget is
+  spent on the fallback, and the trace shows which provider answered.
+- **Thumbnail pipeline.** SLIs: success rate of thumbnail jobs,
+  and the age of the oldest unprocessed upload (the freshness SLI
+  for a delay-tolerant workload). SLO: 99% of uploads thumbnailed
+  within an hour. The poison-blob report (Azure notes, commit 4)
+  is the observability for this case: a blob with no thumbnail
+  after the grace period is a visible failure, not a silent skip.
+
+### Checklist before the next deploy
+
+- [ ] Four SLIs defined, measured from the user's side, with a
+      named owner per SLI
+- [ ] One SLO per SLI, set with the business, written in the
+      design doc with its window (rolling 30 days)
+- [ ] Error-budget policy written down: pause features at 50%,
+      stop deploys at 0%
+- [ ] Burn-rate alerts on two windows (1 h and 6 h), fast burn
+      pages, slow burn tickets, runbook linked from the alert
+- [ ] Correlation id on every request, end to end; trace fields
+      fixed, no secrets, no free text
+- [ ] Weekly review, 15 minutes, owner present: budget remaining
+      and cost, together
+
+### Decision record: SLOs for the two systems
+
+"We promise 99.9% availability on the register path and 95% of
+clinic answers passing the gates, measured over a rolling 30
+days, reviewed weekly with the cost numbers. The error budget
+pauses features at 50% remaining and stops deploys at 0% except
+for fixes. Alerts fire on burn rate over two windows, and every
+alert links to a runbook rehearsed in a game day (Part 3). The
+numbers are promises: when they are missed, the team fixes
+reliability first. Revisit when a second region exists: the SLOs
+will need a per-region reading, and the budget will be split by
+cell (Part 2)."
+
 ### What I will add next in this folder
 
-- Part 6: observability for failure — SLIs, SLOs and error
-  budgets: knowing you are failing before your users tell you.
+- Part 7: incident response and on-call — who gets paged, what
+  the runbook says, and how the debrief turns an outage into a
+  fix.
