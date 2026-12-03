@@ -611,7 +611,177 @@ the weakest one.
       confirm the calls fail
 - [ ] Secret-store read log reviewed after the deploy
 
+## 2026-12-04 — Part 5: authorisation at the resource — BOLA and object-level checks
+
+Part 1's rule was "authorise at the resource, with the id from
+the token". Part 3 applied it to the tenant: every query scoped by
+tenant id, in the data layer. This part applies it to a single
+object: the booking, the user record, the enquiry — the thing the
+URL points at. The vulnerability has a name in the OWASP API
+Security Top 10 (2023): Broken Object Level Authorization, BOLA,
+the easiest API vulnerability to write and the hardest to see.
+
+### The bug, in one request
+
+`GET /bookings/4821` — a receptionist at clinic A asks for booking
+4821. The handler loads booking 4821 and returns it. The booking
+belongs to clinic B. Nothing in the request was malformed, no token
+was forged, no secret leaked. The handler did exactly what it was
+written to do: load the object named by the id. The missing step is
+the question the handler never asked: is this caller allowed to
+see this object? The id in the URL is an address, not a permission
+— and every API that confuses the two has this bug, on every
+endpoint that takes an id. The leak never looks like an attack:
+it looks like a normal read by a normal user, of an object that
+exists. The attacker changes one digit in the URL and reads the
+next record. Sequential ids make it trivial, but unguessable ids
+do not fix it — an id copied from an email or a shared link is
+enough. Obscurity is not authorisation.
+
+### The rule
+
+**Load the object, then check the caller may touch it, then act
+— with the identity from the token, never from the request.**
+Three steps, in that order: authenticate (Part 2 — the caller's
+`sub`, tenant id and roles come from the token's claims); load the
+object by the id in the URL; authorise against the loaded object —
+does the caller's tenant own it (Part 3), is the caller the owner,
+or does the caller's role grant access? If not, deny. Then, and
+only then, act. The order matters: authorising before loading
+means authorising against an id the caller supplied, not the
+object it names — which is how "my bookings" endpoints that take
+a `userId` parameter fail.
+
+### Where the check lives
+
+The check belongs in the service or repository layer, not the
+handler — for the same reason Part 3 put tenant scoping in the
+data layer. A handler-level check protects one endpoint; a
+service-level check protects every caller of that service, the
+batch job and the admin tool included. If the only thing standing
+between two clinics' patients is a check the handler remembered
+to write, the protection does not exist — it is a habit, and
+habits fail under deadline. The service method takes the caller's
+identity as a parameter and returns the object only when the
+check passes:
+
+```
+getBooking(caller, bookingId):
+    booking = store.get(bookingId)          # load
+    if booking is None: return NOT_FOUND
+    if booking.tenantId != caller.tenantId: return DENIED
+    return booking
+```
+
+There is no `getBooking(bookingId)` without a caller, the same
+way Part 3 forbids a `listBookings()` without a tenant id. The
+signature is the control: a service that cannot be called without
+authorisation cannot be called without it by the next developer.
+
+### The sibling: broken function-level authorisation (BFLA)
+
+BOLA is about the object; BFLA is about the endpoint. An admin
+endpoint that checks authentication ("are you signed in?") but
+not the role ("are you an admin?") is the same bug on a different
+axis. The fix is the same shape: the role check lives in the same
+service layer, and a route with no declared role is denied by
+default. The two checks compose — endpoint check and object check
+— and both must pass.
+
+### The dangerous shapes — what to look for in review
+
+- **"My X" endpoints that take an id.** `GET /users/{userId}/bookings`
+  where `userId` comes from the URL, not the token. The endpoint
+  must take the id from the token claim (Part 2), or load the user
+  and check ownership.
+- **Bulk endpoints.** `POST /bookings/export` with a list of ids
+  that checks the first id and trusts the rest. Authorise every
+  id in the list, or authorise the query that produced the list
+  (Part 3's tenant scope) and refuse a caller-supplied list.
+
+### 403 or 404 — decide once, per resource
+
+When the check fails, the API answers 403 or 404: 403 says "it
+exists, and you may not touch it" — use it when existence is not
+sensitive, such as a public listing; 404 says nothing — use it
+when existence is itself sensitive, such as a booking or a medical
+record. For the clinic and salon cases the default is 404: a
+receptionist probing booking ids learns nothing, and a patient who
+mistypes an id gets the same answer as a stranger who guesses one.
+For public listings (the real-estate case), 403 is honest — the
+listing is public.
+The decision is per resource, written in the design doc, and
+consistent across every endpoint for that resource — a 403 on one
+endpoint and a 404 on another for the same object leaks the
+existence through the gap. Log the real reason server-side (with
+the caller's `sub`, Part 2), because a genuinely missing object
+and a denied one look identical in the logs.
+
+### Testing it — the two-user test
+
+Tenant isolation (Part 3) is tested with two tenants; object
+authorisation is tested with two users. The test is the control,
+and it is small: seed two users, A and B, each with one booking.
+As A, request A's booking — expect 200. As A, request B's booking
+— expect 403 or 404, per the decision above, and assert the
+response body contains no field from B's booking. Repeat for every
+endpoint that takes an id — read, update, delete, and the bulk
+endpoint with a mixed list (expect the whole request denied, or
+the other user's ids dropped — decided in advance). Repeat for
+every role: receptionist, admin, patient link. A test suite with
+one user cannot catch a missing object check, for the same reason
+a single-tenant suite cannot catch a missing tenant filter
+(Part 3): every request returns the right object, because there
+is no wrong object to return. The two-user test runs on every PR,
+on every id-taking endpoint — a new endpoint without one does not
+merge.
+
+### Worked mapping — the two systems in this collection
+
+- **Physio Clinic Assistant (bookings).** `POST /bookings`
+  guards duplicates by phone + condition (case, commit 3) — but
+  a duplicate guard is not authorisation: anyone who knows a
+  patient's phone number could list that patient's bookings.
+  `GET /bookings` is an agent view, behind the agent's identity
+  and scoped to the agent's clinic (Part 3). A patient-facing
+  `GET /bookings/{id}` needs the object check, and 404 when the
+  booking's patient id does not match the caller's token.
+- **Async User Register API.** A user record fetched by id must
+  check the caller's `sub` against the record's owner — the
+  Cognito note from 2026-11-25 said exactly this, and the check
+  belongs in the service, so the welcome sender and the admin
+  tool inherit it. The idempotency key (2026-11-21) is not an
+  authorisation token: knowing the key must not grant access.
+- **BookingApi / InventoryApi / SalonBooking.** The day sheet is
+  behind the API key (commit 4, 29 Nov) — the key is the tenant
+  boundary until there is a second salon. Inside it, a booking
+  fetched by id still needs the object check: the key proves
+  which business is calling, not which booking the caller owns.
+
+### Checklist before the next deploy
+
+- [ ] Every endpoint that takes an object id runs load-then-check
+      in the service layer, with the identity from the token
+- [ ] No "my X" endpoint takes the owner id from the URL or body
+- [ ] 403 vs 404 decided per resource, written down, consistent
+- [ ] Two-user test covers every id-taking endpoint, on every PR
+- [ ] Bulk endpoints authorise every id in the list, or refuse a
+      caller-supplied list
+- [ ] Admin and user queries are separate methods, never reused
+- [ ] Denied access is logged server-side with the caller's `sub`
+      and the object id attempted
+
+### Decision record: object checks in the service layer, 404 by default
+
+"We authorise at the resource, in the service layer: load the
+object, check tenant and owner against the token claims, then act.
+No service method takes an object id without a caller. Denied
+reads return 404 for bookings, enquiries and user records, and
+403 for public listings. The two-user test runs on every PR for
+every id-taking endpoint. Revisit when a patient portal arrives —
+the patient role will need its own object checks."
+
 ### What I will add next in this folder
 
-- Part 5: authorisation at the resource — BOLA and object-level
-  checks: the id in the URL is not proof the caller owns it.
+- Part 6: audit logging and incident response — who touched
+  what, when, and what the log must prove after a breach.
