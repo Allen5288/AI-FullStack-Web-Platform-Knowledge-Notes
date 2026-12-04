@@ -508,9 +508,181 @@ suite is not a minor annoyance; it is the reason developers stop
 running the tests, and a test suite nobody runs is documentation
 with a green badge.
 
+## 2026-12-05 — Ports and adapters (hexagonal architecture)
+
+The last five sections built one rule: dependencies point inward,
+and the domain never knows about the outside world. Ports and
+adapters make that rule explicit instead of implied. The shape is
+the same layers with the arrow drawn on the diagram — the domain
+defines the interfaces it needs (the ports), and infrastructure
+provides the implementations (the adapters). Nothing in the domain
+changes. What changes is who owns the contract: not the database
+driver, not the framework, the domain.
+
+### The port is a domain question, not a database answer
+
+A port is an interface the domain defines, in the domain's own
+language. It says what the domain needs, never how the outside
+world provides it:
+
+```python
+# domain/ports.py — no imports from any framework or database
+from typing import Protocol
+
+class BookingStore(Protocol):
+    """What the booking domain needs from storage.
+
+    The domain asks: save this booking, find one by id, list the
+    bookings for a day. It never asks for a SQL query, a Cosmos
+    container, or a partition key — those are adapter concerns.
+    """
+    def save(self, booking: "Booking") -> None: ...
+    def get(self, booking_id: str) -> "Booking | None": ...
+    def for_day(self, day: str) -> list["Booking"]: ...
+```
+
+Three things to notice. The names are domain names — `save`,
+`get`, `for_day` — not `insert_row` or `query_container`. The
+types are domain types — a `Booking`, not a database row. And
+there is no mention of the storage technology anywhere in the
+file. If the interface mentions SQL, a partition key, or a queue
+name, it is not a port; it is a database client wearing a domain
+costume, and the domain now depends on the database through a
+thinner wall.
+
+The rule for writing a port: **describe the need from the
+domain's side of the wall.** If you can read the interface
+without knowing which database the system uses, it is a port. If
+reading it tells you the database, the leak has already happened.
+
+### The adapters: one port, two implementations
+
+The same port, provided twice — once for tests, once for
+production. The in-memory adapter is the fake the testing section
+(2 Dec) relied on; the Postgres adapter is the real one. Both
+implement the same contract, so the domain cannot tell them apart:
+
+```python
+# infrastructure/adapters.py
+class InMemoryBookingStore:
+    """Adapter for tests and local dev. No database, no network."""
+    def __init__(self) -> None:
+        self._bookings: dict[str, Booking] = {}
+
+    def save(self, booking: Booking) -> None:
+        self._bookings[booking.id] = booking
+
+    def get(self, booking_id: str) -> Booking | None:
+        return self._bookings.get(booking_id)
+
+    def for_day(self, day: str) -> list[Booking]:
+        return [b for b in self._bookings.values() if b.day == day]
+
+
+class PostgresBookingStore:
+    """Adapter for production. Translates domain types to rows."""
+    def __init__(self, conn) -> None:
+        self._conn = conn
+
+    def save(self, booking: Booking) -> None:
+        self._conn.execute(
+            "INSERT INTO bookings (id, day, payload) "
+            "VALUES (%s, %s, %s) "
+            "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload",
+            (booking.id, booking.day, booking.to_json()),
+        )
+
+    def get(self, booking_id: str) -> Booking | None:
+        row = self._conn.execute(
+            "SELECT payload FROM bookings WHERE id = %s",
+            (booking_id,),
+        ).fetchone()
+        return Booking.from_json(row[0]) if row else None
+
+    def for_day(self, day: str) -> list[Booking]:
+        rows = self._conn.execute(
+            "SELECT payload FROM bookings WHERE day = %s ORDER BY payload->>'time'",
+            (day,),
+        ).fetchall()
+        return [Booking.from_json(r[0]) for r in rows]
+```
+
+The Postgres adapter is where the SQL lives — all of it, and only
+there. The translation between the domain's `Booking` and the
+row's `payload` column happens at the boundary, in the adapter,
+never in the domain. That is the same rule as the 22 Nov section
+("the domain should return its own types; the infrastructure
+layer translates at the boundary"), now with a name and a place
+to put the translation. The composition root (30 Nov) chooses
+which adapter to wire in — in-memory for the test run, Postgres
+for production — and the domain, the application layer, and the
+handlers never learn which one they got.
+
+### When the indirection earns its keep
+
+Ports and adapters are not free. Every port is an interface to
+maintain, every adapter is a translation to write, and a system
+with ten ports has ten seams a new developer must learn. The
+shape earns its keep in three situations, and only those three:
+
+| Situation | Why the port pays for itself |
+|---|---|
+| The store or queue will be swapped | A second adapter is a new file, not a rewrite — Postgres today, Cosmos tomorrow, and the domain never notices |
+| The boundary must be tested without the real thing | The in-memory adapter makes the domain tests run in under a second (the 2 Dec speed rule) instead of waiting on a database |
+| Two implementations must coexist | Tests use the fake, production uses the real one, and both run against the same port — the contract is the shared truth |
+
+The honest inverse: a system with one adapter, no swap planned,
+and a test suite that is happy with a real database does not need
+a port. Plain layers — the handler calls the store directly, the
+store is one class — are simpler, and simpler is better until
+there is a second implementation or a test that cannot wait for
+the database. Adding a port in advance of either is
+over-abstraction, the failure mode the 22 Nov section warned
+about: an interface that exists only to forward calls.
+
+### The failure modes
+
+**Leaky ports.** The port's method takes a database cursor, a
+partition key, or a SQL string. The domain now depends on the
+database's shape, and swapping the adapter means changing the
+domain — the exact failure the port was supposed to prevent.
+The test: read the port without knowing the infrastructure. If
+it tells you the database, rewrite it.
+
+**Adapter logic creeping into the domain.** A business rule
+hides in the adapter because it was convenient there — the
+Postgres adapter silently skips bookings older than a year, or
+the queue adapter retries a payment three times. The rule is now
+untestable without the database, invisible to the domain tests,
+and different in the in-memory adapter, so tests pass and
+production behaves differently. Rules live in the domain; the
+adapter translates and transports, nothing more. If a behaviour
+differs between the two adapters, the port has a hole in it —
+find the rule, move it inward.
+
+**Over-abstracting a one-adapter system.** A port for the email
+sender, a port for the clock, a port for the logger — each with
+one implementation, each tested only through the one adapter that
+exists. The indirection buys nothing and costs a reader their
+afternoon. One adapter, no swap on the horizon, no test that
+needs a fake: write the concrete class, and extract the port the
+day the second implementation appears. Refactoring toward the
+port is cheap; maintaining ten unused ports is not.
+
+### The test for this part
+
+For the booking store above: run the domain's test suite twice —
+once wired to the in-memory adapter, once wired to Postgres
+against a local database. The domain tests must pass identically
+both times, with no test changed between the two runs. If a test
+has to change, the port is leaking something the domain depends
+on, and the difference between the adapters is a bug, not a
+feature. That test is the contract test in miniature; the next
+section makes it a first-class part of the suite.
+
 ### What I will add next in this file
 
-- Ports and adapters (hexagonal architecture): the same layers
-  with the dependency arrow made explicit — the domain defines
-  the ports, infrastructure provides the adapters — and when
-  that shape earns its extra indirection over plain layers.
+- Testing the adapters: contract tests that prove two adapters
+  honour the same port — the same test suite run against the
+  in-memory fake and the real store, and what to do when they
+  disagree.
