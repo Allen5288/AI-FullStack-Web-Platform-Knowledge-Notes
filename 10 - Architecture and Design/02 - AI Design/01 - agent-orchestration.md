@@ -579,8 +579,179 @@ of a silent overrun discovered in the invoice. The same instinct
 as the checkpoint rule: the expensive thing is shown before it
 happens, with its price attached.
 
+## 2026-12-05 — Part 6: memory — what the agent remembers between runs
+
+Parts 1 to 5 built an agent that plans, acts, stops, and can be
+scored. None of them answered what the agent remembers the next
+time it runs. Without an answer, the agent starts every run as a
+stranger: it asks the user the same questions, repeats the
+mistakes it was corrected for, and re-learns the preferences it
+was told yesterday. With the wrong answer, it remembers too much —
+a secret pasted once, a preference that changed, a decision made
+for a context that no longer exists — and acts on all of it with
+confidence. Memory is the part of an agent system where the
+default is wrong in both directions at once.
+
+### Working memory vs long-term memory
+
+The two kinds of memory answer different questions, and mixing
+them up is the first failure:
+
+| Memory | Question it answers | Lifetime | Where it lives |
+|---|---|---|---|
+| Working memory | What is true in this run? | One run | The trace: the plan, the tool results, the decisions so far |
+| Long-term memory | What is true across runs? | Weeks to months | A store the agent reads at the start of a run and writes at the end |
+
+Working memory is the trace from Part 3 — the steps, the results,
+the reasons. It is already inspectable: the trace is the record
+of what happened, and the evaluation in Part 3 reads it. Long-term
+memory is the new piece, and it is the dangerous one, because it
+is the agent's beliefs about the user — and beliefs, unlike tool
+results, do not come with a source attached.
+
+The rule: **working memory is the default; long-term memory is
+earned, one fact at a time.** A fact enters long-term memory only
+because something in the run decided it should — the user stated
+it, a correction was made, a decision was recorded — never
+because it happened to be in the conversation. A conversation is
+not a memory. It is raw material, and most of it is not worth
+keeping.
+
+### What belongs in the trace
+
+Three kinds of fact are worth remembering across runs, and the
+test for each is the same: would the agent do a worse job next
+run without it?
+
+- **Facts the user stated.** "I prefer morning appointments."
+  "The clinic closes on public holidays." Stated once, relevant
+  every run. These are the facts the user would be annoyed to
+  repeat.
+- **Decisions.** "We chose Azure for the search index because
+  the free tier ran out" — the decision and the reason, not just
+  the outcome. A decision without its reason is a fact the agent
+  cannot revisit when the reason changes, so it defends a choice
+  nobody remembers making.
+- **Corrections.** "You booked the wrong stylist last time; Ava
+  does not work Mondays." A correction is the most valuable
+  memory there is, because it is the one fact the agent has
+  already been wrong about once. A system that forgets its
+  corrections repeats its mistakes with a straight face.
+
+Everything else — the small talk, the intermediate reasoning, the
+ten options the user considered and rejected — stays in the
+working memory of the run that produced it and is gone when the
+run ends. Keeping it is not thoroughness; it is clutter the next
+run has to read through before it can act.
+
+### What must be forgotten
+
+Memory is also a list of things that must never be kept, and this
+list is not a nice-to-have:
+
+- **Secrets.** A password, an API key, a token pasted into a
+  conversation to debug something. The agent must never write
+  these to long-term memory, because memory is read at the start
+  of the next run — which means the secret is now part of the
+  prompt, and a prompt is the one thing the model is best at
+  repeating to the wrong person. The Parts 4–5 checkpoint rule
+  applies here too: the expensive, irreversible thing is checked
+  before it happens, not after.
+- **One-off context.** "Book the inspection for next Tuesday" was
+  true for one run. Kept as a preference, it becomes a fact the
+  agent acts on for months — booking inspections on Tuesdays
+  nobody asked for. Context has a shelf life, and a memory with
+  no expiry is a bug that gets worse with age.
+- **Stale preferences.** The user changed their mind. The old
+  preference and the new one now sit side by side in the store,
+  and the agent picks whichever it read first. A memory that
+  cannot be superseded is not a memory; it is a fossil record.
+  Every fact needs a way to be replaced, and the replacement must
+  retire the old fact rather than sit next to it.
+
+### Memory as a liability when the agent cannot inspect or correct it
+
+Here is the failure the "What I will add next" line in Part 5
+pointed at: a memory the agent cannot inspect is a liability,
+not a feature. The agent reads its long-term memory at the start
+of a run and acts on it — but if the user cannot see what it
+remembered, cannot correct a wrong fact, and cannot delete a
+stale one, then the agent is acting on beliefs nobody can audit.
+A wrong memory is worse than no memory: no memory asks the user
+again, which is annoying; a wrong memory acts confidently on a
+falsehood, which is a wrong booking, a wrong refund, a wrong
+answer delivered with certainty.
+
+The user is not the only one who needs to inspect it. The agent
+itself needs to be able to say, in the run, "I am acting on a
+remembered fact: the user prefers mornings." When the memory is
+visible in the trace, the evaluation from Part 3 can score it —
+was the memory used, was it correct, did it help. When the memory
+is invisible, the eval cannot see the cause of the failure, and
+the team debugs the model for a bug that lives in the store.
+
+### A practical shape: log, profile, forget
+
+Three pieces, each doing one job, and none of them clever:
+
+1. **Append-only memory log.** Every fact written to memory is
+   a dated entry: what was remembered, when, and from which run.
+   Nothing is ever edited in place — a correction is a new entry
+   that supersedes the old one, and the log shows both. The log
+   is the audit trail, and it is what makes a wrong memory
+   findable instead of mysterious.
+2. **Summarised profile.** A short, human-readable summary
+   derived from the log — the facts, the decisions, the
+   corrections, each in one line, each with its date. The profile
+   is what the agent reads at the start of a run, because the
+   agent cannot read the whole log on every run without blowing
+   the budget Part 5 set. The profile is regenerated from the
+   log, never edited directly; editing the summary without
+   touching the log is how a summary and a record quietly
+   disagree.
+3. **Explicit forget.** A command, a button, or an instruction
+   the user can invoke: "forget that I prefer mornings", "forget
+   everything about the last project". Forgetting is not deleting
+   a line — it is writing a superseding entry that says this fact
+   no longer applies, so the log still shows what was forgotten
+   and when. A memory system without a forget operation is a
+   system that accumulates until it is wrong.
+
+The profile is the only part the model sees. The log is the only
+part the human audits. The forget operation is the only part that
+keeps the two honest.
+
+### How memory interacts with the budget and checkpoint rules
+
+Memory is not free, and Parts 4 and 5 already set the terms it
+has to live under. Reading a profile at the start of a run costs
+tokens on every run — a profile that grows without limit is a
+budget that shrinks without anyone noticing, and the per-step
+budget from Part 5 should count the profile read as a step, or
+the run pays for memory it never uses. Writing a memory at the
+end of a run costs a step too, and a write is a side effect —
+which makes it subject to the checkpoint rule from Part 4. A
+memory write that changes what the agent will do next week is
+exactly the kind of irreversible action a checkpoint exists for:
+the user should be able to see "I will remember that you prefer
+mornings" and correct it before it is stored, not discover it
+three runs later when the agent books a morning nobody wanted.
+The cheap version is a summary line in the run's final message —
+"Remembered: prefers mornings" — which costs one sentence and
+gives the user the chance to object. The expensive version is
+silent storage, discovered later, at the price of a wrong action.
+
+The interaction runs the other way too: a good memory saves
+budget. An agent that remembers the clinic's opening hours does
+not spend a tool call fetching them every run. Memory is a cache,
+and like any cache it pays when the hit rate is high and costs
+when the entries go stale. Measure it the way Part 5 measures
+anything: runs that end in `budget` because the profile ate the
+token allowance are not agent failures — they are a memory that
+grew past its budget.
+
 ### What I will add next in this file
 
-- Part 6: memory — what the agent remembers between runs, what
-  it must forget, and why a memory the agent cannot inspect is
-  a liability, not a feature.
+- Part 7: multi-agent handoff — what one agent must pass to the
+  next so the work survives the transfer: the goal, the state,
+  the memory, and what was tried and failed.
