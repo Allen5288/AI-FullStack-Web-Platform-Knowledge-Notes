@@ -680,9 +680,163 @@ on, and the difference between the adapters is a bug, not a
 feature. That test is the contract test in miniature; the next
 section makes it a first-class part of the suite.
 
+## 2026-12-06 — Testing the adapters: contract tests that prove two adapters honour the same port
+
+The previous section ended with the contract test in miniature:
+run the domain's tests twice, once against the in-memory adapter
+and once against the real store, and change nothing between the
+runs. This section makes that a first-class part of the suite. The
+idea is simple enough to state in one sentence — a port is a
+contract, and two adapters honouring it must be interchangeable —
+and the work is in making the sentence testable.
+
+### One suite, two wirings
+
+A contract test is a test written against the port, not against an
+adapter. It knows the port's operations and the promises the port
+makes, and nothing about how any adapter keeps them. The suite is
+parameterised by a factory that builds an adapter, and the same
+suite runs once per adapter:
+
+```typescript
+// The contract: every BookingStore must keep these promises.
+// The suite takes a factory, not a store — the same tests run
+// against the in-memory fake and the Postgres adapter.
+function bookingStoreContract(makeStore: () => BookingStore) {
+  test("save then load returns the same booking", async () => {
+    const store = makeStore();
+    await store.save(booking);
+    expect(await store.load(booking.id)).toEqual(booking);
+  });
+
+  test("a missing id returns null, never throws", async () => {
+    const store = makeStore();
+    expect(await store.load("no-such-id")).toBeNull();
+  });
+
+  test("two bookings never collide on the same slot", async () => {
+    const store = makeStore();
+    await store.save(first);
+    await expect(store.save(conflicting)).rejects.toThrow(SlotTaken);
+  });
+}
+
+// The wirings. The fake runs on every commit; the real store runs
+// in CI, against a local database, at least once a day.
+describe("in-memory", () => bookingStoreContract(() => new MemoryStore()));
+describe("postgres", () => bookingStoreContract(() => new PostgresStore(testDb)));
+```
+
+Three details matter. First, the factory must build a store in
+exactly the state the tests assume — an empty store, every time.
+If the Postgres wiring reuses a database with yesterday's rows in
+it, the tests fail for reasons that have nothing to do with the
+adapter, and the team learns to ignore the suite. A fixture that
+creates a fresh schema (or truncates the tables) per run is part
+of the contract test, not an afterthought. Second, the suite must
+not import anything adapter-specific — no SQL, no connection
+string, no in-memory helper. The moment a test reaches past the
+port, it stops being a contract test and becomes an adapter test
+wearing a disguise. Third, the suite runs the same seed data for
+both adapters. The same fixture builder, the same bookings, the
+same times — if the two runs use different data, a difference in
+results proves nothing about the adapters.
+
+### What belongs in the contract suite, and what does not
+
+The suite tests the behaviours the port promises. For the booking
+store: saving then loading returns the same booking; a missing id
+returns null instead of throwing; a conflicting booking is
+rejected with the error the port documents; listing returns
+bookings in the order the port documents. That last one is the
+trap. If the port does not document an order, the suite must not
+assert one — Postgres returns rows in insertion order until it
+does not, and the in-memory adapter returns them in id order, and
+both are correct against an unspecified port. An assertion about
+unspecified behaviour is not a test; it is a landmine that goes
+off the first time an adapter is swapped for a legitimate reason.
+
+Adapter-specific behaviour belongs in adapter-specific tests, next
+to the adapter. The Postgres adapter's connection pooling, its
+retry on a dropped connection, the in-memory adapter's speed —
+none of these are promises the port makes, and testing them
+through the contract suite only couples the suite to one adapter's
+implementation. The split is the same as the layer split from the
+first section: the contract suite is the domain's view of the port,
+and the adapter tests are the adapter's view of itself.
+
+### When the adapters disagree
+
+A disagreement is never resolved by weakening the test. There are
+exactly three causes, and they are fixed in order:
+
+1. **The port is under-specified.** The test asserts something
+   the port never promised — the listing order, the exact error
+   message, whether a save overwrites or rejects. Fix the port
+   first: write the promise down, in the port's own documentation,
+   then fix the adapters to keep it. A test that fails because the
+   port was vague is the test doing its job.
+2. **One adapter is wrong.** The port specifies the behaviour and
+   one adapter does something else. Fix the adapter. The
+   in-memory fake is the usual suspect here — it was written to
+   pass the tests, so it passes them, and the real adapter is the
+   one that has to be checked. But the fake can be wrong too, and
+   a fake that is wrong is worse than a fake that is missing: the
+   domain tests pass against a lie, and the lie ships.
+3. **The behaviour is genuinely adapter-specific.** The port
+   cannot promise it, and the test should not assert it. Move the
+   assertion out of the contract suite and into the adapter's own
+   tests, and write down in the port why the behaviour is left
+   open — the next reader should not have to rediscover the
+   reason.
+
+The order matters because the most common mistake is to start at
+step 2: fix the adapter to match the test, when the test was
+asserting something the port never said. That produces an adapter
+that matches a test suite instead of a contract, and the next
+adapter has to match the same accident.
+
+### The fake must not be the only adapter that runs
+
+A contract suite that only ever runs against the fake proves
+nothing. The fake was written by the same person who wrote the
+tests, against the same understanding of the port — if the
+understanding is wrong, the fake and the tests are wrong together,
+and they agree with each other all the way to production. The
+suite earns its keep only when it runs against the real adapter,
+and the real adapter is the slow one, so the cadence is the
+decision: run the fake on every commit (fast, in the inner loop),
+run the real adapter in CI on every push if it is fast enough, and
+at least nightly if it is not — the same nightly cadence as the
+vulnerability scan from the DevOps notes. A contract suite that
+runs against the real store once a week is still worth more than a
+suite that runs against the fake a hundred times a day, because
+the fake cannot surprise you and the real store can.
+
+A failing contract test blocks the merge, not the deploy. By the
+time a disagreement is found at deploy time, the adapter is
+already in production and the fix is a rollback. The suite is a
+merge gate: the port's promises are the kind of thing that should
+never reach main broken, because everything above the port — the
+domain, the use cases, the API — was written against those
+promises.
+
+### The test for this part
+
+For the booking store above: run the contract suite against both
+adapters, then deliberately break one — make the Postgres adapter
+return bookings in insertion order instead of the order the port
+documents — and confirm the suite catches it. Then fix the port
+instead of the adapter: delete the ordering promise from the port,
+remove the assertion from the suite, and confirm the suite passes
+against both adapters again. The second half of the test is the
+point: a suite that cannot tell a broken adapter from an
+under-specified port will be weakened the first time it fails for
+the wrong reason, and a weakened suite is a suite nobody trusts.
+
 ### What I will add next in this file
 
-- Testing the adapters: contract tests that prove two adapters
-  honour the same port — the same test suite run against the
-  in-memory fake and the real store, and what to do when they
-  disagree.
+- The composition root's other half: what happens when an adapter
+  fails at runtime — timeouts, retries, and circuit breakers at
+  the port boundary, so a slow database degrades the feature
+  instead of the whole request.
