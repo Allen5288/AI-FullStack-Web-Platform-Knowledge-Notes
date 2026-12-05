@@ -750,8 +750,126 @@ anything: runs that end in `budget` because the profile ate the
 token allowance are not agent failures — they are a memory that
 grew past its budget.
 
+## 2026-12-06 — Part 7: multi-agent handoff — passing the work, not just the message
+
+Part 2 split the work across agents — a supervisor, workers, peers
+— and every split is a transfer. A transfer is where a multi-agent
+system actually fails: not in the planning, not in the tools, but
+in the moment one agent stops and another starts. The work that
+was in the first agent's head has to arrive in the second agent's
+hands intact, or the second agent repeats it, contradicts it, or
+quietly drops it. The handoff is the unit of reliability in a
+multi-agent system, and it deserves the same design attention as
+the plan itself.
+
+### What must cross the transfer
+
+Four things, and the handoff is incomplete without all four:
+
+1. **The goal, verbatim.** What "done" means, in the requester's
+   words — not the worker's paraphrase. A paraphrase is a
+   reinterpretation, and after two or three handoffs the goal has
+   drifted: "remind patients the evening before" becomes "send a
+   message the day before", which becomes "contact patients about
+   appointments". The goal travels word for word; only the state
+   is rewritten. If the goal needs changing, the supervisor
+   changes it and issues a new handoff — the worker never edits
+   the goal on its own authority.
+2. **The state.** What has been done, and what is still open — as
+   a checklist, not a narrative. "Booked the 10:30 with Emma,
+   still to do: confirm the price, send the reminder" is a state.
+   "I talked to the clinic and sorted most of it" is not. The
+   state is what lets the receiving agent start work instead of
+   re-doing the first agent's day to find out where it stopped.
+3. **The memory the task needs.** From Part 6: the facts the next
+   agent needs to do this task — the clinic's hours, the
+   patient's constraints, the practitioner's days off — trimmed
+   to this task, not the whole profile. A handoff that carries the
+   entire memory is a handoff that pays the token budget of Part
+   5 for facts nobody will use; a handoff that carries none of it
+   makes the next agent fetch every fact again, one tool call at
+   a time.
+4. **What was tried and failed.** The dead ends. This is the part
+   most handoffs skip, and the most expensive to lose. A failed
+   attempt costs the same tokens twice when the next agent repeats
+   it — and it can loop forever: agent A tries the obvious
+   approach and fails, hands to B without saying so, B tries the
+   obvious approach and fails, hands back to A. A handoff with no
+   record of failure is a system that cannot learn within a run.
+   "Tried the 09:00 slot, the practitioner is off that day" is
+   worth more than the whole transcript of the attempt.
+
+### The handoff as a document, not a transcript
+
+A transcript is a history, not a handoff. Forty turns of chatter
+bury the state in apologies, retries, and tool output — the
+receiving agent has to re-read the whole run to find out what is
+done, and it will miss something. The handoff is a fixed-shape
+document, the same shape every time: goal, state, facts,
+tried-and-failed, open questions. The fixed shape is the point: the
+receiving agent can parse it without guessing, and the handing-off
+agent can check it is complete before sending — a handoff with an
+empty "tried and failed" section is either a task with no failures
+or a handoff that forgot them, and the shape makes the difference
+visible.
+
+The handoff is written by the handing-off agent, at the moment of
+transfer, from its own state — not assembled by the supervisor
+from the transcript afterwards. The agent that did the work knows
+what it tried; the supervisor only knows what it can see in the
+log. And the handoff is versioned: when the goal changes
+mid-flight, the new handoff supersedes the old one, and the old
+one is marked dead. Two agents working from two different versions
+of the goal is the same failure as two agents working from two
+different goals, and it happens silently unless the version is
+part of the document.
+
+### Verify before working
+
+The receiving agent restates the goal and the open items back
+before it starts work — one message, cheap, and it catches a
+misread before the work is done wrong. "So: book the 10:30 with
+Emma for Tuesday, price still to confirm, and do not touch the
+Thursday booking" — if the restatement is wrong, the handoff was
+wrong, and the correction costs one message instead of a
+half-finished booking. The restatement is the handoff's checksum:
+a short, human-readable proof that the transfer arrived intact.
+Skip it, and the first sign of a bad handoff is a wrong action
+taken with confidence.
+
+### Three failure modes, and what breaks them
+
+- **The silent drop.** An agent finishes "its part" and nobody
+  picks up the next one. A handoff needs a named receiver, not a
+  queue nobody watches. If the receiver is not named, the work is
+  not handed off — it is abandoned, and the supervisor's job is
+  to notice the silence, not to assume the work is done.
+- **The telephone game.** Each handoff paraphrases, and after
+  three hops the goal has drifted. The fix is the verbatim goal
+  from above, plus one rule: the state is rewritten at each hop,
+  the goal is not. A handoff that rewrites the goal is a handoff
+  that should have gone back to the supervisor.
+- **The loop.** Agent A hands to B, B hands back to A, nothing
+  new in either direction. A handoff with no new state — no
+  progress, no new failure, no new fact — is a loop, and the
+  supervisor must break it by deciding, not by re-asking. The
+  decision can be small ("take the 11:00 instead") but it has to
+  be a decision, because another round of handoffs will produce
+  another round of nothing.
+
+### The test for this part
+
+A two-agent run — triage, then booking — where the first agent is
+stopped mid-task and the second must finish from the handoff
+alone, without reading the transcript. The finished work must
+match what the first agent would have produced: the same goal, the
+same facts, and no repeated failed attempt. Then run the same task
+with the "tried and failed" section deleted from the handoff, and
+watch the second agent repeat the first agent's failure. The
+difference between the two runs is the value of the fourth item
+on the list — and the reason it is the item most handoffs skip.
+
 ### What I will add next in this file
 
-- Part 7: multi-agent handoff — what one agent must pass to the
-  next so the work survives the transfer: the goal, the state,
-  the memory, and what was tried and failed.
+- Part 8: the supervisor's job — routing, retries, and when the
+  supervisor should stop asking and decide.
