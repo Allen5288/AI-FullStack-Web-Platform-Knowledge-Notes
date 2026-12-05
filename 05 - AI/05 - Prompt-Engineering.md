@@ -193,9 +193,137 @@ If any of the three fails, the fix is in the prompt — a missing
 rule, a vague contract, an example that teaches the wrong thing —
 not in the parser and not in the model.
 
+## Part 2 — Self-consistency and chain-of-thought: showing the working (2026-12-06)
+
+Part 1 said the system prompt is a contract: role, rules, output
+contract. This part is about the one thing the contract does not
+decide — whether the model should show its working before it
+answers, and what that working costs. The short version: reasoning
+is a tool for multi-step problems, not a default. Turn it on where
+the answer is computed, not looked up, and keep it out of the
+answer the user sees.
+
+### Chain-of-thought: why it works, and what it costs
+
+"Think step by step" changes what the model does, not just what it
+says. A model answers by predicting the next token; when it writes
+its reasoning first, each step is conditioned on the steps before
+it, so a multi-step problem becomes a sequence of small predictions
+instead of one large leap. Adding two prices, checking a booking
+against three rules in order, comparing three quotes against a
+budget and a deadline — these are the problems where showing the
+working helps, because the answer is built, not recalled.
+
+The cost is paid in tokens, and it is paid twice over. Every
+reasoning token is a token on the bill, and on a per-token price
+the reasoning can cost more than the answer — a 40-token answer
+with 300 tokens of working is a 340-token call. It also costs
+latency: the user waits for the working before the answer arrives.
+And it costs a new failure mode: the reasoning can be wrong in a
+way the answer hides. A fluent chain of thought is not evidence.
+The model can reason convincingly to a wrong slot, a wrong total,
+a wrong date — and the fluency makes the wrong answer harder to
+catch, not easier. Check the answer against the source (the
+booking system, the menu, the price list), never against the
+elegance of the reasoning.
+
+The rule that follows: reasoning on for computed answers,
+reasoning off for looked-up answers. "What time is my appointment"
+is a lookup — the answer is in the booking record, and reasoning
+adds tokens and delay to a fact. "Can I move my Tuesday 10:30 to
+Thursday, and what will it cost?" is computed — it needs the
+booking, the clinic hours, the practitioner's day, and the price
+rule, applied in order. The bookings prompt from Part 1 should
+reason for the second question and not for the first, and the
+difference is decided by the question, not by a global setting.
+
+### Self-consistency: vote, but know what the vote means
+
+Self-consistency is the same question asked N times at a
+temperature above zero, with the majority answer winning. It works
+when the model is usually right and wrong in different ways: three
+samples that agree on the slot are more trustworthy than one,
+because three independent wrong answers rarely coincide. It fails
+when the model is confidently wrong the same way every time — a
+wrong rule in the prompt, a systematic misreading of the date
+format, a price rule applied backwards. A systematic error
+reproduces itself in every sample, and the vote then certifies the
+error with a majority. Self-consistency cannot fix a bad prompt;
+it can only average out the noise in a good one.
+
+It also multiplies the cost by N. Three samples is the usual sweet
+spot — the gain from 3 to 5 is small, and the bill is not. And it
+only makes sense when the question has one right answer. Voting
+over open-ended replies ("write a friendly confirmation") is
+meaningless; voting over a slot, a price, or a yes/no is not. Use
+it where a wrong answer is expensive and the answer is checkable —
+the booking slot, the total on an invoice — and skip it where the
+answer is a lookup or the cost of being wrong is a retry.
+
+### Keep the reasoning out of the answer
+
+The user should never have to read the working to get the answer,
+and the parser should never have to extract the answer from prose.
+Both problems have the same fix: the reasoning lives in a field
+the user never sees and the parser never reads. The bookings
+prompt's JSON contract from Part 1 gains one field:
+
+```text
+{"reasoning": "<steps, for the log only>",
+ "action": "book" | "move" | "cancel" | "ask" | "refuse",
+ "service": <string or null>,
+ "time": <ISO 8601 string or null>,
+ "reply": <one sentence for the patient>}
+```
+
+The `reply` is the only field the patient sees. The `reasoning`
+goes to the log, where it is useful twice: it makes a wrong answer
+debuggable (which step went wrong is written down), and it makes
+the prompt evaluable (Part 3 will score prompts on the golden set,
+and a reasoning trace shows whether a failure was a rule the model
+ignored or a rule the prompt never stated). The alternative — a
+two-call pattern, one call to reason and a second to answer from
+the reasoning — costs a second call and a second round trip, and is
+only worth it when the reasoning itself is long enough to need its
+own budget. For the bookings prompt, one call with a `reasoning`
+field is enough.
+
+Three rules for the field itself. First, cap it: "in at most five
+steps" — unbounded reasoning is an unbounded bill. Second, never
+let it carry facts: the reasoning may use the booking record, but
+it may not invent one — a reasoning step that says "the patient
+usually comes on Tuesdays" has smuggled a fact into the working
+that the system never verified. Third, strip it before the answer
+leaves the system: the API that returns the reply must not return
+the reasoning field, even by accident. A field that reaches the
+patient is a field the patient will quote back, and a quoted
+reasoning trace is a support ticket about why the model thought
+something it should never have said.
+
+### The test for this part
+
+Before the next part, run these three checks on the bookings
+prompt above, against the golden set from the Physio Clinic case:
+
+1. With reasoning on and off, every reply still parses as JSON
+   with exactly the five fields — the reasoning field never
+   breaks the contract, and the `reply` is one sentence in both
+   modes.
+2. Self-consistency with 3 samples agrees on the slot for every
+   golden question that has one right answer — and where the
+   samples disagree, the answer is the one the booking system
+   confirms, not the majority.
+3. The `reasoning` field never reaches the patient: the response
+   the client receives contains `reply` only, and a log line
+   proves the reasoning was written and stored server-side.
+
+If any of the three fails, the fix is in the prompt — a missing
+cap, a reasoning field the API leaks, a question that should never
+have had reasoning turned on — not in the model and not in the
+parser.
+
 ### What I will add next in this file
 
-- Part 2: self-consistency and chain-of-thought — when asking the
-  model to show its working helps, when it costs more than it
-  saves, and how to keep the reasoning out of the answer the user
-  sees.
+- Part 3: evaluating prompts the way RAG Evaluation does — a
+  golden set for the prompt itself, prompt diffs, and how to tell
+  a prompt improvement from a regression.
