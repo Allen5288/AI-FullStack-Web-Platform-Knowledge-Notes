@@ -834,9 +834,128 @@ point: a suite that cannot tell a broken adapter from an
 under-specified port will be weakened the first time it fails for
 the wrong reason, and a weakened suite is a suite nobody trusts.
 
+## 2026-12-07 — When the adapter fails at runtime: timeouts, retries, and circuit breakers at the port boundary
+
+The contract tests from yesterday prove the adapters honour
+the port when the store is healthy. Production is the other
+case: the store is slow, the store is down, the store answers
+half the requests and times out on the rest. The question is
+not whether the adapter fails — it will — but where the
+failure is handled, and the answer is at the port boundary,
+in the adapter, never in the domain. The domain code that
+books a slot should never know that Postgres was slow; it
+should receive a result or an error in the port's own language,
+and the adapter is the layer that translates a network failure
+into one of those.
+
+### Timeouts belong to the caller, not the default
+
+Every adapter call needs a timeout set deliberately, and the
+default is never the right one: a database driver's default
+timeout is usually thirty seconds or none at all, which is a
+promise that a slow store can hold a request — and the thread
+or worker behind it — for half a minute. A booking request
+that waits thirty seconds has already failed for the patient;
+the only question is whether the system admits it at three
+seconds or at thirty. Set the timeout from the caller's
+budget, not the store's patience: if the API promises a
+response in two seconds, the adapter timeout is shorter than
+that, and the error it produces is a domain error — "the
+booking store is unavailable" — not a raw driver exception
+leaking through the port.
+
+The timeout is also a property of the operation, not the
+adapter. A read that lists available slots can wait a little
+longer than a write that confirms a booking, because the
+write holds a lock the read does not. One timeout for the
+whole adapter is a compromise that is wrong for both
+operations; per-operation timeouts, named in the port next to
+the operation they protect, are the honest version.
+
+### Retries: only what is safe to repeat, and only with a budget
+
+A retry is a second attempt at an operation, and the only
+operations worth retrying are the ones that are safe to
+repeat. A read is safe. A booking write is not — retrying a
+write that actually succeeded, but whose response was lost,
+books the slot twice. The port must say which operations are
+idempotent, and the adapter may only retry those. The
+idempotency-key pattern from the Python notes is the same idea
+at the API boundary: the retry carries the same key, and the
+second attempt is recognised as a repeat, not a new booking.
+
+Retries also need a budget, because an adapter that retries
+forever is a denial-of-service attack on its own database.
+Three attempts with exponential backoff and jitter — 100ms,
+then 200ms, then 400ms, each with a random spread so a fleet
+of adapters does not retry in lockstep — is a budget, not a
+hope. And the budget is shared with the timeout: a retry
+that starts after the caller's deadline has passed is work
+the caller will never see, so the adapter stops retrying when
+the deadline arrives, not when the attempt count runs out.
+A retry that ignores the deadline is the adapter optimising
+for its own success rate at the caller's expense.
+
+### The circuit breaker: stop asking a store that is down
+
+Retries protect against a failure that is brief. A store that
+is down for ten minutes is not brief, and retrying against it
+is just load on a system that cannot answer. The circuit
+breaker is the adapter's memory: after a threshold of
+consecutive failures — five, say, or half the requests in a
+minute — the breaker opens, and calls fail immediately
+without touching the store. The domain gets its error in
+milliseconds instead of after a timeout, the store gets
+silence instead of a retry storm, and after a cooling-off
+period the breaker lets one probe through. If the probe
+succeeds, the breaker closes and traffic resumes; if it
+fails, the breaker opens again and the wait restarts.
+
+The breaker state belongs in the adapter, next to the port it
+protects, because the breaker is a fact about the store, not
+about the domain. And the open state must be visible: a
+breaker that opens silently is indistinguishable from a bug,
+so the adapter logs the transition and exposes it — a
+health endpoint, a metric — the same way the contract suite
+exposes whether the port's promises hold. An operator who
+cannot see the breaker cannot tell a down store from a slow
+one, and will debug the wrong thing.
+
+### Degrade the feature, not the request
+
+The point of all three mechanisms is the same: a slow
+database should degrade the feature, not the whole request.
+The bookings page can show slots from a cache, or show a
+clear "try again in a moment" for the booking action, while
+the rest of the page works. That is graceful degradation, and
+it is only possible because the failure is handled at the
+port boundary: the domain receives a typed error, decides
+what the user sees, and the rest of the system carries on.
+An adapter that lets a driver exception propagate turns a
+store failure into a 500 for every route that touches the
+store, including the ones that could have answered from a
+cache. The port boundary is where a failure stops being a
+database problem and starts being a product decision.
+
+### The test for this part
+
+Take the booking store from yesterday and put a failing
+adapter behind the same port: one that sleeps past the
+timeout, one that fails twice then succeeds, one that fails
+forever. The timeout adapter must return the port's
+unavailable error in under the caller's budget. The flaky
+adapter must succeed on the retry, and the retry count must
+be visible in the log. The dead adapter must trip the breaker
+after the threshold, and the next call must fail immediately
+— measure it, in milliseconds, not in the timeout. Then run
+the contract suite against all three: the suite should pass
+against the flaky adapter and fail against the dead one, and
+the failure should name the port promise that broke, not the
+driver error underneath it.
+
 ### What I will add next in this file
 
-- The composition root's other half: what happens when an adapter
-  fails at runtime — timeouts, retries, and circuit breakers at
-  the port boundary, so a slow database degrades the feature
-  instead of the whole request.
+- The composition root's remaining half: wiring the failure
+  policy — which adapter gets which timeout, retry budget, and
+  breaker, and how the root chooses them per environment
+  without the domain ever knowing.
