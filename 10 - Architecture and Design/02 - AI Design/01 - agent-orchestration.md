@@ -869,7 +869,119 @@ watch the second agent repeat the first agent's failure. The
 difference between the two runs is the value of the fourth item
 on the list — and the reason it is the item most handoffs skip.
 
+## 2026-12-07 — Part 8: the supervisor's job — routing, retries, and when to stop asking and decide
+
+Part 7 gave the agents a handoff document and a checksum.
+Somebody still has to read it. That somebody is the
+supervisor, and its job is not to do the work — the moment the
+supervisor starts booking slots itself, it is just another
+worker with a fancier title. The supervisor's job is three
+things: route the work to the right agent, retry what failed
+in a way that can succeed, and decide when to stop asking.
+Everything else — the tools, the prompts, the memory — is the
+workers' business.
+
+### Routing is a decision about fit, not availability
+
+The naive supervisor routes to whoever is free. The useful
+supervisor routes to whoever fits: the triage agent reads the
+patient's message and names the intent, the booking agent
+holds the slot rules, the billing agent holds the price
+rules. A supervisor that sends a billing question to the
+booking agent because it happened to be idle has not routed —
+it has delegated the mistake. Fit is declared, not inferred:
+each worker publishes what it can do and what it needs —
+"booking agent: needs a date, a time, and a practitioner;
+cannot quote a price" — and the supervisor matches the task
+against the declaration, the way the composition root matches
+a port against its adapters. A worker that accepts work it
+cannot do is a routing failure, and the supervisor owns it.
+
+Routing also means knowing when not to split the work. Two
+agents that must agree on one slot will spend their time
+negotiating; one agent that does both steps will spend its
+time working. The supervisor splits work at the seams where
+the handoff is cheap — triage, then booking, because the
+triage result is a short document — and keeps together the
+work where the handoff would cost more than the split saves.
+The test from Part 7 applies here too: if the second agent
+cannot finish from the handoff alone, the split was wrong,
+not the handoff.
+
+### Retries that can succeed, and retries that cannot
+
+A worker fails, and the supervisor's first instinct is to
+retry. The useful question is whether the retry can succeed.
+A failure with a cause — the slot lookup timed out, the
+booking store was busy — is retryable, and the retry should
+go to the same worker with the same handoff, because the
+work is unchanged and only the conditions were bad. A
+failure without a cause — the worker booked the wrong day
+twice, the worker keeps asking for a fact the handoff
+already contains — is not retryable by repetition. Retrying
+it is asking the same agent the same question and expecting
+a different answer, which is the definition of the loop from
+Part 7.
+
+The supervisor's retry policy is therefore written per
+failure type, not per worker: transient failures get two
+retries with a pause between them, the way the adapter
+retries in the Full Stack notes; logic failures get one
+retry with a corrected handoff — the missing fact added, the
+ambiguous instruction reworded — and then escalation. And
+every retry is bounded by the same budget rule as the
+adapter: the retry must finish before the patient's deadline,
+not after it. A supervisor that retries past the deadline is
+optimising for the appearance of persistence while the
+patient waits.
+
+### When the supervisor should stop asking and decide
+
+The hardest part of the supervisor's job is the one with no
+tool call: deciding. An agent that asks the patient for
+clarification is doing useful work — once. An agent that
+asks twice about the same fact is stalling, and a supervisor
+that lets it ask a third time has abdicated. The supervisor
+needs a rule for when to decide instead of asking, and the
+rule is about cost: if the cost of being wrong is low — the
+10:30 instead of the 11:00, easily rebooked — the supervisor
+decides and says so, out loud, in the reply: "booked the
+10:30; say the word and I will move it." If the cost of being
+wrong is high — cancelling the Thursday booking — the
+supervisor asks, once, with the options named, and decides on
+the answer. What it never does is ask an open question with
+no options and no deadline, because that is not clarification,
+it is the work handed back to the patient.
+
+The same rule governs the supervisor's own escalations. A
+supervisor that escalates every ambiguity to the human is a
+router with a human in the loop for every decision; a
+supervisor that never escalates will eventually cancel the
+wrong booking with confidence. The line between them is
+written down, per task, before the system ships: which
+decisions the supervisor may take alone, which it must ask
+about, and what it does when the human does not answer. A
+supervisor without that list will invent one under pressure,
+and the one it invents will be wrong.
+
+### The test for this part
+
+Run the two-agent booking task from Part 7 with a supervisor
+in front and a fault injected: the booking agent fails once
+with a timeout, then succeeds; the triage agent hands off a
+goal with one fact missing. The supervisor must retry the
+timeout once and succeed, correct the handoff once and
+succeed, and never retry the same failure three times. Then
+run the ambiguous case — a message that could mean Tuesday
+or Thursday — and confirm the supervisor asks once, with
+both options named, and books on the answer without asking
+again. Then remove the human from the loop and confirm the
+supervisor decides the low-cost case itself and refuses the
+high-cost one instead of guessing. If it guesses, the
+escalation list was never written.
+
 ### What I will add next in this file
 
-- Part 8: the supervisor's job — routing, retries, and when the
-  supervisor should stop asking and decide.
+- Part 9: evaluation of the whole system — tracing a run
+  end to end, scoring the supervisor's decisions, and the
+  golden set for multi-agent work.
