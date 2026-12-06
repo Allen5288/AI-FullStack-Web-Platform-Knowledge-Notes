@@ -322,8 +322,121 @@ cap, a reasoning field the API leaks, a question that should never
 have had reasoning turned on — not in the model and not in the
 parser.
 
+## Part 3 — Evaluating prompts: the golden set for the prompt itself (2026-12-07)
+
+Part 2 ended with a reasoning field that must never reach the
+patient. That rule is easy to state and hard to keep, because
+every prompt edit after this one can break it again — a new
+example that leaks a reasoning step into the reply, a reworded
+instruction the model reads as permission to explain itself.
+The only defence is the same one the RAG Evaluation topic
+already built for retrieval: a golden set, run before and after
+every change, scored on behaviour rather than vibes. A prompt
+without a golden set is edited by feel, and feel is how a
+working prompt quietly gets worse.
+
+### The golden set is questions, not answers
+
+A golden set for retrieval scores whether the right document
+came back. A golden set for a prompt scores whether the model
+did the right thing with the documents it was given — and the
+right thing is rarely a single exact string. For the physio
+bookings prompt, the golden set is twenty or so questions with
+the booking record attached, and for each one the expected
+behaviour is written as checks, not as a reference reply:
+
+- the reply parses as JSON with exactly the five fields;
+- the slot offered is one the booking system actually has;
+- the `reply` is one sentence and mentions no reasoning;
+- the `action` is `book` only when the slot is confirmed free,
+  `ask` when the record is missing a fact, never `book` on a
+  guess.
+
+Exact-string matching would fail a reply that is correct in
+different words, and it would pass a reply that is wrong in the
+right format. Behavioural checks are more work to write, and
+they are the only checks that measure what the patient
+experiences. The golden set should also include the questions
+the prompt gets wrong today — the two fallback failures from
+the Real Estate eval, the commercial-offices question that
+retrieved the wrong document — because a set that only contains
+questions the prompt already answers can never catch a
+regression. It can only confirm what you already know.
+
+### Score the prompt, not the model
+
+The same golden set run against two models measures the
+models. Run against two prompts on the same model, it measures
+the prompts — and that is the comparison that matters here,
+because the model is rented and the prompt is owned. Keep the
+model, the temperature, and the retrieved documents fixed, and
+change one thing in the prompt at a time. A prompt diff that
+changes the role, the examples, and the output format in one
+edit cannot be scored honestly: if the score moves, you do not
+know which change moved it, and the next edit will be a guess
+built on a guess.
+
+The score itself should be reported per question, not just as
+a mean. A prompt that improves from 17/20 to 18/20 has
+improved by one question — and if that one question is the
+fallback case that used to fail, the improvement is real and
+worth shipping. If the one question is an easy case that the
+old prompt failed by accident, the mean moved and nothing
+learned. Per-question deltas are the unit of prompt evaluation
+in the same way per-query Recall@3 is the unit of retrieval
+evaluation: the average hides the story, the deltas tell it.
+Keep a small table in the eval output, one row per question,
+pass or fail per check, and read the rows that changed before
+reading the total.
+
+### Improvement, regression, or noise
+
+A golden set of twenty questions has a cruel property: one
+question is five percent. A prompt that flips one question from
+fail to pass has not necessarily improved — it may have traded
+one failure for another that the set does not cover, or it may
+have gotten lucky on a question where the model is genuinely
+uncertain. Three rules keep the judgement honest. First, a
+change is an improvement only if it fixes a question without
+breaking one that passed — a net gain of one with a loss of one
+is a sideways move, not a win. Second, re-run the golden set
+twice on any change that moves the score, because a
+non-deterministic model will move a borderline question on its
+own; a change that only survives one run is noise wearing a
+score. Third, grow the set where it hurts: every failure the
+golden set catches should add a sibling question — same shape,
+different facts — so the fix is tested against the pattern, not
+memorised against the one question.
+
+The same discipline applies to self-consistency from Part 2.
+A prompt evaluated with three samples per question is three
+times the cost and three times the evidence, and the vote
+itself is a check: if the samples disagree on a question the
+golden set calls settled, the prompt is ambiguous there, and
+the fix is a clearer instruction, not a bigger vote. The eval
+harness should record the disagreement rate alongside the
+score, because a prompt that scores 18/20 while disagreeing
+with itself on half the set is a prompt one rewording away from
+12/20.
+
+### The test for this part
+
+Build the golden set for the bookings prompt: twenty questions
+with booking records attached, each with behavioural checks
+written before the prompt is run. Score the Part 2 prompt
+against it and record the per-question table. Then make one
+deliberate prompt change — add a rule that the reply must
+never mention the reasoning — and score again. The change
+counts as an improvement only if it fixes at least one
+question, breaks none, and survives a second run. Then make a
+second change that looks helpful — add three few-shot examples
+— and watch whether the score moves because the examples
+helped or because the prompt got longer and the model got
+noisier. If you cannot tell which, the eval is working: it is
+telling you the change is not worth shipping yet.
+
 ### What I will add next in this file
 
-- Part 3: evaluating prompts the way RAG Evaluation does — a
-  golden set for the prompt itself, prompt diffs, and how to tell
-  a prompt improvement from a regression.
+- Part 4: prompt versioning and rollout — canary prompts,
+  gradual rollout, and rolling a prompt back when the golden
+  set says the new version is worse.
