@@ -434,9 +434,42 @@ second change that looks helpful — add three few-shot examples
 helped or because the prompt got longer and the model got
 noisier. If you cannot tell which, the eval is working: it is
 telling you the change is not worth shipping yet.
+## Part 4 — Prompt versioning and rollout: treat the prompt like code (2026-12-08)
+
+### A prompt is a dependency, so version it like one
+
+Part 3 ended with a rule: a prompt change counts as an improvement only if it fixes a question, breaks none, and survives a second run. That rule is useless without versioning, because a prompt that is edited in place has no "before" to compare against and no "after" to roll back to. The first discipline of prompt versioning is therefore the dullest one: a prompt is never edited, only replaced. Each version gets an identifier — `bookings-prompt v7` — and the identifier is immutable. v7 means exactly the text that was evaluated on the golden set on 8 December; if a word changes, it becomes v8, and v7 still exists, still retrievable, still runnable. The prompt lives in the repository next to the code that calls it, reviewed in a pull request like any other change, because a prompt change is a behaviour change and deserves the same review. A prompt edited in a dashboard console, with no history and no reviewer, is a production change made by hand, and the post-mortem for it will say so.
+
+Versioning also separates two things that are usually conflated: the prompt version and the model version. `bookings-prompt v7` on `gpt-4o-2026-05` is a different system from `bookings-prompt v7` on the next model release, and the golden-set score belongs to the pair, not to the prompt alone. When the provider ships a new model version, the prompt version does not change — but the pair must be re-evaluated before the model version is adopted, because the same words can behave differently on a different model. The version record is therefore a triple: prompt version, model version, golden-set score. Anything less, and a regression has no address.
+
+### Canary first: the prompt earns its traffic
+
+A new prompt version does not go to all traffic at once, for the same reason a new deploy does not: the golden set is twenty questions, and production is thousands of patients. The rollout is a canary. A small share of traffic — five percent, say — gets the new version, and the rest stays on the old one. The canary is chosen by something stable, a hash of the patient id or the conversation id, so the same patient sees the same prompt version across the conversation; a patient whose booking assistant changes its rules mid-conversation is experiencing a bug, not an experiment.
+
+The canary is not a vibe check. Before it starts, the team writes down what would end it: the golden-set score must not drop, the fallback rate must not rise, the escalation rate must not rise, and no new class of failure may appear in the sampled transcripts. These are the same gates as Part 3, run on live traffic instead of a fixed set, and they need a sample size written down in advance — "one hundred canary conversations" — because a canary judged after twelve conversations is a coin toss with a dashboard. While the canary runs, someone reads the transcripts. The numbers catch regressions; the transcripts catch the regressions the numbers were not designed to see — the prompt that scores fine but answers a cancellation request with a booking confirmation, phrased politely.
+
+If the canary passes, the rollout proceeds in steps — five percent, twenty-five, fifty, a hundred — with a pause at each step long enough to collect the sample the gate needs. If it fails at any step, the rollout stops and the traffic goes back to the old version. The rollback is a configuration change, not a deploy: the version identifier in the routing config flips back, and the old version is still there, because versions are never deleted. A rollback that requires rebuilding or re-typing the old prompt is not a rollback, it is a reconstruction, and it will be done wrong at 2 a.m.
+
+### Shadow mode: the cheapest canary
+
+Before the canary, there is a cheaper step that too many teams skip: shadow mode. The new prompt version runs on real production traffic, but its answers are discarded — the patient still sees the old version's reply. The shadow answers are logged and scored against the same checks as the golden set: did it offer only real slots, did it respect the instruction hierarchy, did it fall back when the retrieval was thin. Shadow mode costs the inference calls, which is real money, but it costs no patient a wrong answer, and it catches the failures that the golden set cannot because the golden set is twenty questions and production is the long tail. A prompt that passes the golden set and fails in shadow has a golden set with a hole in it — and the hole is now visible, as a real patient question, which becomes the next golden-set question. That is Part 3's rule — grow the set where it hurts — fed by production instead of imagination.
+
+Shadow mode also settles the argument about whether the new prompt is better or merely different. The shadow answers and the live answers can be compared side by side on the same questions, by the same scorer, and the comparison is honest in a way a before-and-after is not: the questions are identical, the patients are identical, only the prompt differs. A before-and-after comparison across two different weeks is comparing two different patient populations and calling it a prompt evaluation.
+
+### Rolling back when the golden set says the new version is worse
+
+The rollback rule must be written before the rollout, not decided during it, because during a rollout everyone is invested in the new version. The rule is a number: if the golden-set score drops by more than the noise threshold from Part 3 — the same two-run rule, so a one-run wobble does not trigger it — the version is rolled back, and the rollback is not debated. The person on call does not need permission to roll back a prompt; the permission was given when the rule was written. The post-mortem then asks why the golden set approved a version that production rejected, and the answer is usually one of two things: the golden set was too small, or the change interacted with something the set does not cover. Either way, the set grows, and the version stays rolled back until it passes the bigger set.
+
+There is a second rollback trigger that no number captures: a single catastrophic answer. A prompt that tells a patient their appointment is confirmed when it is not, or that books the wrong day with confidence, is rolled back on the first occurrence, regardless of the score. The canary exists to bound the blast radius of exactly this, and the first occurrence is the canary doing its job. The team that argues "but the score is still 19/20" after a patient was told the wrong day has mistaken the metric for the product.
+
+### What versioning buys, and what it does not
+
+Versioning, canary, shadow, rollback — none of this makes a prompt good. What it buys is the ability to know whether a prompt got better or worse, and to undo the change when it got worse, without guessing and without heroics. A team without versioning cannot answer the simplest question about its own system: which prompt produced this answer? And a team that cannot answer that cannot learn from its failures, because the failure has no address. The prompt is the interface between the system and the model, and interfaces get versioned. Everything else is a hope.
+
+### The test for this part
+
+Take the bookings prompt from Part 3 and make two versions: v7, the current prompt, and v8, the same prompt with one deliberate change — a new rule that the reply must never mention the reasoning. Score both against the golden set twice each, and record the four scores as the version record: prompt version, model version, score. Then run v8 in shadow on ten real or realistic booking questions, discard its answers, and score the shadow answers against the behavioural checks. If v8 passes the golden set but fails a shadow question, add that question to the golden set and score both versions again — v8 must now fail the set, which proves the set grew in the right place. Then simulate a rollout: route five percent of a hundred synthetic conversations to v8, confirm the routing is stable per conversation id, and flip the config back to v7 to prove the rollback is a configuration change that takes effect without a redeploy. If any step requires re-typing a prompt, the versioning is not real yet.
 
 ### What I will add next in this file
 
-- Part 4: prompt versioning and rollout — canary prompts,
-  gradual rollout, and rolling a prompt back when the golden
-  set says the new version is worse.
+- Part 5: prompt security — prompt injection in user input and tool output, and what the instruction hierarchy actually protects.
