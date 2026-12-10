@@ -1071,6 +1071,33 @@ Forgetting is a feature at the supervisor level too, and it has a mechanism: the
 
 Take the supervisor and the multi-agent scenarios from Part 9, and run the memory discipline against them. Seed a run in which the booking agent fails because the store is down, then fix the store and run the same task again — and confirm the supervisor routes to the booking agent, because the routing decision is made on fit, not on the last run's outcome. Then run the same task five times with the same agent failing for the same cause, and confirm the supervisor still routes by the rule, not by the count, until a human edits the policy — and confirm the policy edit, not the supervisor's memory, is what changes the routing. Probe the boundary: put a patient fact in the supervisor's context and confirm it is not carried into the next run's routing or the next patient's conversation. If the supervisor's routing changes because of what it remembers, rather than because of what the rules say, the memory is steering the system — and the fix is in the rules, not in the prompt.
 
+## Part 12 — The supervisor's own evaluation (2026-12-11)
+
+Part 9 evaluated the whole system; this part scores the one decision that belongs to the supervisor alone — routing. Over a month of runs, every routing decision leaves a trace: the task, the agent chosen, whether the task succeeded, what it cost, and how long it took. The score is built from those traces, and its value is not the number — it is the conversation the number starts, once a month, about which routes are wrong.
+
+### What to score: correctness, cost, and fit
+
+Three numbers, kept separate, because they answer different questions. Correctness: did the chosen agent complete the task? A task that succeeds is a correct route; a task that fails because the wrong agent was chosen is a routing failure; a task that fails although the right agent was chosen is not a routing failure at all — it is an agent failure, and scoring it against routing punishes the supervisor for something it did not decide. Attribution is the hard part, and it is a human judgement recorded at review time, not a field the system can fill in by itself.
+
+Cost: was a cheaper agent enough? A booking handled by the general agent instead of the bookings specialist is a routing failure of a different kind — the task succeeded, but the system paid specialist prices for general work. The score counts it, because a supervisor that always routes to the strongest agent is not being careful, it is being lazy. Latency is the third number, and it is the weakest: a fast wrong answer is still wrong, so latency is reported alongside correctness, never instead of it.
+
+### What the score can and cannot tell the team
+
+The score can tell the team which routes are systematically wrong: the same task shape routed to the same agent, failing the same way, five times in a month. It can tell them which agent is over-trusted — chosen for tasks outside its fit because the policy was written when it was the only agent that worked. And it can tell them whether a policy edit helped: re-score the month after the edit, and the delta is the evidence.
+
+It cannot tell them whether the policy is right. The policy defines right, so a perfect score can mean the policy is good, or that the score measures the policy against itself. It cannot judge a single decision: one failed routing is an anecdote, and a supervisor tuned on anecdotes becomes superstitious, routing around a failure that will not recur. And it cannot see the routes that never happened — the task that should have gone to a new agent but went to the old one because the policy had no row for it. The monthly review is where those gaps are found, by reading the tasks the supervisor handled worst, not by reading the score.
+
+### The monthly review ritual
+
+The score is computed automatically; the review is done by people, once a month, for an hour. The agenda is fixed: the three worst routes by correctness, the three most expensive routes by cost, and one route the supervisor handled well, read aloud so the team knows what good looks like. Each item ends with one of three decisions — change the policy, change an agent, or leave it alone and say why. "Leave it alone" is a real outcome: a route that fails once a month for a known reason is not worth a policy edit, and the review records that decision so the same failure is not re-litigated next month. The guard against gaming the score is the same as in Part 9: the team reviews the traces, not the total, and any edit that improves the score without improving a trace is reverted.
+
+### The test for this part
+
+Build a month of synthetic runs — a hundred routing decisions across the clinic's agents, with a known fault planted in it: one task shape routed to the wrong agent five times, and one agent over-trusted for work outside its fit. Score the month on correctness, cost, and latency, and confirm the report names both faults, and confirms the five failures are routing failures while a task that failed under the right agent is not. Then change the policy to fix one fault, re-score the same month, and confirm the score improves and the traces show why. Then try to game it: route a task to the agent that makes the metric look best rather than the one that fits, and confirm the review — a human reading the traces — catches it, because the task's cost is wrong for its shape. If the score cannot name the planted faults, it is a decoration; if a single bad decision can move it, the sample is too small to trust.
+
 ### What I will add next in this file
 
-- Part 12: the supervisor's own evaluation — scoring routing decisions over a month of runs, and what the score can and cannot tell the team.
+
+### What I will add next in this file
+
+- Part 13: retiring an agent — removing a worker without breaking the supervisor's policy.
