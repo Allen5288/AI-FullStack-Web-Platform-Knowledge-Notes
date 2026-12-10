@@ -534,6 +534,33 @@ Not everything belongs in the gate. Open-ended quality — whether the assistant
 
 Take the bookings assistant and its golden set from Part 3, and wire the suite into CI. Pin the prompt version and the model version in the run, and run the injection cases from Part 5 as the gate: any comply on a consequential action fails the build. Change one word in the system prompt — a real edit, not a sabotage — and confirm the pull request shows the score delta against the previous version, with the cases that changed verdict listed. Then make a deliberately bad edit, one that lets a cancellation through without confirmation, and confirm the build fails before the merge. Finally, run the suite twice in a row and count the flipped cases; if any case flips, record it as unstable rather than re-running until it passes, and decide whether the prompt is ready for a canary. If the suite cannot fail the build, it is a report, not a test — and a report is what the team reads after the bad booking, not before it.
 
+## Part 7 — The prompt in production (2026-12-11)
+
+Parts 3 and 6 built a golden set and a CI gate. Production is where that set earns its keep or goes stale: live traffic is the only source of failures the golden set does not already know about, and a prompt that is never fed its real failures is a prompt tested against last month's imagination. The job is not to log everything — it is to sample deliberately, turn the sample into cases, and keep the set honest.
+
+### Sampling live traffic: strata, not a firehose
+
+Log every prompt run and the set drowns in routine traffic; log nothing and the first sign of trouble is a patient's complaint. Sample by strata instead: consequential actions (book, move, cancel, refund) at 100%, routine reads at 1%, and failures — any run the system flagged, the user corrected, or the parser rejected — at 100%. The strata are written in the same place as the prompt version, so a reviewer can see what the sample represents and what it systematically misses. The sample is also the place PII is handled: names, phone numbers, and health details are redacted before storage, and the stored record keeps the prompt version, the model version, and the verdict — not the patient's file. A sample that cannot be read by a human without seeing patient data is a sample the team will not read, and an unread sample is the same as no sample.
+
+Retention is a decision, not a default. Keep the sampled runs for one release cycle — long enough to compare a canary against the previous version, short enough that stale traffic cannot be mistaken for current behaviour. When the window closes, the runs are deleted and only the cases they produced survive, in the golden set, with the patient data already gone.
+
+### From a live failure to a golden case
+
+Not every failure belongs in the golden set. The funnel has three gates. First, reproduction: can the team reproduce the failure from the stored prompt, model version, and input, or did it depend on a retrieval result that has since changed? A failure that cannot be reproduced is a bug report, not a test case — file it against the retrieval layer instead. Second, decision: does the case change a decision the prompt makes, or does it only reword a correct answer? A case that passes under the current prompt and under any reasonable edit adds weight to the suite without adding signal. Third, generality: is this one patient's phrasing, or a class of request? A single odd phrasing becomes a case only when the same shape appears twice — the second occurrence is what turns an anecdote into a pattern.
+
+Cases that pass all three gates are added with their provenance: the date, the sampled run it came from, and what the correct behaviour is, as judged by a human. The provenance matters when the case later fails — the team needs to know whether the prompt regressed or whether the case was always a judgement call dressed as a rule.
+
+### Drift: what the score stops meaning
+
+Two things quietly invalidate a golden set. The first is a model version change: the set was scored against one model, and the new model fails different cases for different reasons. Re-baseline on every model change — run the full set, record the new scores, and treat the delta as the news, not the absolute number. A score that drops from 98 to 94 after a model change is not a prompt regression until the failing cases are read. The second is distribution drift: the clinic starts offering a new service, and a fifth of live traffic is a request shape the set never covered. Watch the share of live traffic that matches no golden case at all; when that share climbs for two weeks running, the set is behind the product, and the next addition is not a fix — it is coverage.
+
+### The test for this part
+
+Take a week of sampled runs from the bookings assistant — real traffic if it exists, a written log of plausible traffic if it does not — and run the funnel. Find three failures that pass all three gates, add them to the golden set with provenance, and re-run the CI gate from Part 6: the suite must still pass, and the pull request must show the three new cases as additions, not as a score change. Then check the redaction: search the stored sample for a patient name, a phone number, and a health detail, and confirm none of them is there. Finally, simulate a model version change — re-run the full set under a different model version or a different temperature — and confirm the report shows the delta per case, not just a new total. If the sample cannot produce a case, the sampling is wrong; if the model change produces no delta anywhere, the suite is not measuring anything.
+
 ### What I will add next in this file
 
-- Part 7: the prompt in production — sampling live traffic, and feeding real failures back into the golden set.
+
+### What I will add next in this file
+
+- Part 8: one prompt, several providers — what changes when the same prompt runs on a different model.
