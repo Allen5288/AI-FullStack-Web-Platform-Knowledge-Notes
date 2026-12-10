@@ -1046,6 +1046,31 @@ This is also what keeps local development honest. A developer who runs the syste
 
 Take the booking store adapter and the composition root, and build the registry with three rows: test, local, and production. Give each row a different store implementation, and confirm the in-memory store passes the same contract suite as the real one. Then run the system under each environment name and confirm the health endpoint reports which implementation is wired, so that the wiring is readable at runtime, not only in the table. Then break it in the ways that must fail: an environment name the table does not contain, a port name the registry does not contain, and a row that maps production to the in-memory store — and confirm each one fails at startup with a message that names the port and the missing or wrong implementation. If any of those starts the system, the registry has a hole, and the hole is the test's job to find before a developer's test booking lands in the production store.
 
+### When the port changes: versioning an interface without breaking every adapter (2026-12-11)
+
+A port is a promise, and promises change. The clinic adds a waitlist, so the booking port gains a method; the payment provider changes its webhook, so the notification port drops one. The question is never whether the port changes — it is whether the change breaks every adapter at once, silently, on a Friday. The rule that prevents that: a port is versioned, and a version is never edited in place.
+
+### Additive first, breaking never in place
+
+Most port changes do not need a new version. A new method is added; an existing method gains an optional parameter with a default; a result gains a field the caller may ignore. These are additive changes: every existing adapter still compiles, still passes the contract suite, and still wires. The discipline is in the review: the change is additive only if an adapter written against the old port still satisfies the new one without being touched. If any existing adapter must change, the change is breaking, whatever the diff looks like.
+
+A breaking change — a method signature that changes, a method that disappears, a result field that changes meaning — gets a new port, not an edited one. `BookingStore` becomes `BookingStoreV2`, the old port is marked deprecated with a removal date, and the two coexist. The removal date is written in the port file on the day the new version lands, and it is a date, not a sentiment: "remove after 2027-03-01" can be checked by a test; "remove soon" cannot.
+
+### The migration adapter
+
+During the overlap, the old port is served by a migration adapter: a thin wrapper that implements the old port by calling the new one. It exists so that the one adapter nobody has time to rewrite — the legacy store, the third-party integration — keeps working while its owner migrates. The migration adapter is the only place allowed to translate between versions, and it is deleted on the removal date along with the old port. Two rules keep it honest: it adds no behaviour of its own, so a bug in it is a translation bug and nothing else; and it is covered by the same contract suite as a real adapter, run against both ports, so a drift between the versions shows up as a failing test instead of a wrong booking.
+
+### The registry enforces the version
+
+The registry from the previous section is where versioning stops being a convention and becomes a check. Every adapter declares the port version it implements, and every row in the registry names the minimum port version the environment requires. Production refuses to wire an adapter whose declared version is below the minimum, and it fails at startup with a message that names the adapter, the port, and the versions — the same fail-fast rule as a missing adapter. A deprecation warning is logged when an adapter implements a deprecated version, so the team sees the countdown in the logs long before the removal date arrives. The version check is a startup check, not a runtime one: a version mismatch discovered mid-booking is a data problem, and a version mismatch discovered at startup is a deployment problem, which is the cheaper kind.
+
+### The test for this part
+
+Take the booking store port and add a method — a waitlist, or a cancellation reason — as an additive change, and confirm every existing adapter still passes the contract suite untouched. Then make a breaking change: change a method's signature, and instead of editing the port, create `BookingStoreV2` with the new shape, mark the old port deprecated with a removal date, and write a migration adapter that serves the old port from the new one. Run the contract suite against both versions and confirm both pass. Then wire the registry with a minimum version of V2 and an adapter that declares V1, and confirm the system refuses to start, naming the adapter and both versions. Finally, delete the old port and the migration adapter on the removal date — in a test, by advancing the date — and confirm the build fails for any adapter still declaring V1, rather than silently wiring nothing. If a breaking change can land without a new port, the versioning is a comment, not a rule — and comments do not stop Friday deploys.
+
 ### What I will add next in this file
 
-- When the port changes: versioning an interface without breaking every adapter that implements it.
+
+### What I will add next in this file
+
+- Splitting a port: when one interface becomes two, and who decides.
