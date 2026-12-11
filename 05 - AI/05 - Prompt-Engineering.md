@@ -557,10 +557,26 @@ Two things quietly invalidate a golden set. The first is a model version change:
 ### The test for this part
 
 Take a week of sampled runs from the bookings assistant — real traffic if it exists, a written log of plausible traffic if it does not — and run the funnel. Find three failures that pass all three gates, add them to the golden set with provenance, and re-run the CI gate from Part 6: the suite must still pass, and the pull request must show the three new cases as additions, not as a score change. Then check the redaction: search the stored sample for a patient name, a phone number, and a health detail, and confirm none of them is there. Finally, simulate a model version change — re-run the full set under a different model version or a different temperature — and confirm the report shows the delta per case, not just a new total. If the sample cannot produce a case, the sampling is wrong; if the model change produces no delta anywhere, the suite is not measuring anything.
+## Part 8 — One prompt, several providers (2026-12-12)
+
+Parts 1–7 treated the prompt as a single artefact, tested against one model. The moment the same prompt runs on a second provider, that assumption breaks: the prompt is portable in principle and divergent in practice. A prompt that scores 98 on one model can score 80 on another, and the gap is rarely the words — it is the machinery around them. The provider swap in the Real Estate assistant proved the shape of the problem: the same golden set, the same retrieval, a different model behind it, and the scores moved. The prompt did not change; the contract around it did.
+
+### What actually differs between providers
+
+First, the roles. Some providers have a system role; some do not, and the system prompt must be folded into the first user message — where it can be mistaken for user input, and where an injection in the user's text sits beside the instructions it must not override. Second, the output controls: one provider offers a JSON mode, another offers structured outputs with a schema, a third offers neither, and the prompt that says "reply in JSON" is a request on the third and a guarantee on the second. Third, the knobs: temperature 0.7 does not mean the same thing twice, top-p ranges differ, and stop sequences are supported in one place and ignored in another. Fourth, the budget: tokenisers differ, so a prompt that fits in 2,000 tokens on one provider can cost 2,600 on another, and a context window quoted in tokens is not a number the prompt can rely on until it is measured per provider.
+
+None of this belongs in the prompt text. The prompt stays canonical — one document, one wording — and the differences live in the adapter, the same layer the Provider Abstraction topic built. The adapter renders the prompt for its provider: it folds the system message where there is no system role, it attaches the schema where structured output exists and falls back to a format instruction where it does not, and it translates the temperature and the stop list. A provider difference that leaks into the prompt text is a difference the team will edit twice and test once.
+
+### Evaluate per provider, not once
+
+The golden set from Part 3 is scored per provider, on the same cases, and the report shows the delta per case — the same discipline as the model-version re-baseline in Part 7. A case that passes on the primary provider and fails on the fallback is not a bad case; it is the evidence for which provider handles which shape, and it belongs in the routing decision, not in the bin. The fallback provider is the one that matters most here: it is used exactly when the primary is down, which is when the team is least able to debug it, so its score is measured before it is needed, not after.
+
+The decision the scores inform is which provider is primary for which task, and it is revisited when either side changes — a new model version, a price change, a prompt edit. A prompt edit that improves the primary and regresses the fallback is not an improvement until the team has decided the fallback's regression is acceptable, in writing, with the failing cases named.
+
+### The test for this part
+
+Take the bookings assistant's prompt and run the full golden set against two providers — a real second provider, or the same provider at a different model version if a second is unavailable — and record the score per case, per provider. Find the cases that diverge and sort them: a role difference, an output-format difference, a temperature difference, or a genuine capability gap. Fix the divergences that are adapter problems — system-role folding, schema attachment — in the adapter, and re-run to confirm the divergence closes. Then simulate the fallback: disable the primary, run the set against the fallback alone, and confirm the score and the failing cases are already known, because they were measured in advance. If the same prompt cannot be scored on two providers, the prompt is not portable — it is coupled to one provider's machinery, and the coupling is undocumented.
 
 ### What I will add next in this file
 
-
-### What I will add next in this file
-
-- Part 8: one prompt, several providers — what changes when the same prompt runs on a different model.
+- Part 9: the prompt review — who reads it, what they check, and what "approved" means.
