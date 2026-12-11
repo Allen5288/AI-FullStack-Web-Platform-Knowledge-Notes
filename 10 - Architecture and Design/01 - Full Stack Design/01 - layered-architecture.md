@@ -1067,10 +1067,26 @@ The registry from the previous section is where versioning stops being a convent
 ### The test for this part
 
 Take the booking store port and add a method — a waitlist, or a cancellation reason — as an additive change, and confirm every existing adapter still passes the contract suite untouched. Then make a breaking change: change a method's signature, and instead of editing the port, create `BookingStoreV2` with the new shape, mark the old port deprecated with a removal date, and write a migration adapter that serves the old port from the new one. Run the contract suite against both versions and confirm both pass. Then wire the registry with a minimum version of V2 and an adapter that declares V1, and confirm the system refuses to start, naming the adapter and both versions. Finally, delete the old port and the migration adapter on the removal date — in a test, by advancing the date — and confirm the build fails for any adapter still declaring V1, rather than silently wiring nothing. If a breaking change can land without a new port, the versioning is a comment, not a rule — and comments do not stop Friday deploys.
+## Splitting a port: when one interface becomes two (2026-12-12)
+
+The previous section versioned a port; this one asks whether the port should exist at all in its current shape. A port grows the way a drawer grows: one method at a time, each reasonable on its own, until the interface serves two masters and neither of them well. The booking store that also manages the waitlist, the notifier that also writes the audit log — each addition made sense in the week it landed, and the sum is an interface whose callers share nothing but the import.
+
+### The signs a port is two ports
+
+The first sign is disjoint callers: one set of methods is used by the booking flow and a different set by the reporting job, and no caller uses both. The second is the adapter that throws "not supported" for half the methods — an adapter written honestly, telling the team the interface asks for something its backend cannot do. The third is the blast radius: a change to one half of the interface breaks the tests of the other half, because the contract suite cannot tell which half a test belongs to. Any one of these is a smell; two together mean the port has two jobs, and a port with two jobs is two ports wearing one name.
+
+The split follows the callers, not the method count. Each new port gets the methods one caller needs, and nothing else. A method used by both callers is the interesting case: it either belongs to a third, smaller port both depend on, or it is two methods that happen to share a name and should be split with it. The test is the same as the additive test from the versioning section — an adapter written against the old port must still satisfy the new ones without being touched — except now the adapter implements two ports instead of one, and the composition root wires both.
+
+### Who decides, and what the decision costs
+
+The port's owner decides — the core, not the adapter authors. An adapter author will always prefer the port that matches their backend; the core is the only place that sees all the callers, and the split is a decision about the core's shape, not about any one backend. The decision is recorded where the port lives: what was split, why, and which callers moved to which port. A split without a recorded reason is a split the next person will reverse, because they cannot see what it was for.
+
+The cost is paid once, at the split, and it is real: the contract suite is divided, the registry gains a row, and every adapter declares which of the new ports it implements. The migration follows the versioning rules — the old port is deprecated with a removal date, a migration adapter serves it from the new ports during the overlap, and both are deleted on the date. What the split buys is the right to change one half without touching the other: the waitlist can grow a new rule without the booking flow's tests noticing, and a backend that cannot do waitlists stops pretending it can.
+
+### The test for this part
+
+Take a port with a method that half its adapters refuse to implement, and split it: the methods one caller needs in one port, the rest in another, with the shared method — if there is one — in a third port or split with it. Confirm every existing adapter still passes the contract suite, implementing the ports it can and declaring the ones it cannot. Then change one of the new ports — add a method, change a result — and confirm the other port's tests do not move. Finally, check the registry: it refuses to wire an adapter that declares a port it does not implement, and the deprecation of the old port carries a removal date. If the split cannot be made without touching an adapter, the methods were not separable, and the port was one job after all.
 
 ### What I will add next in this file
 
-
-### What I will add next in this file
-
-- Splitting a port: when one interface becomes two, and who decides.
+- Composing ports: when two ports belong together, and the facade that hides them.
