@@ -1094,10 +1094,26 @@ The score is computed automatically; the review is done by people, once a month,
 ### The test for this part
 
 Build a month of synthetic runs — a hundred routing decisions across the clinic's agents, with a known fault planted in it: one task shape routed to the wrong agent five times, and one agent over-trusted for work outside its fit. Score the month on correctness, cost, and latency, and confirm the report names both faults, and confirms the five failures are routing failures while a task that failed under the right agent is not. Then change the policy to fix one fault, re-score the same month, and confirm the score improves and the traces show why. Then try to game it: route a task to the agent that makes the metric look best rather than the one that fits, and confirm the review — a human reading the traces — catches it, because the task's cost is wrong for its shape. If the score cannot name the planted faults, it is a decoration; if a single bad decision can move it, the sample is too small to trust.
+## Part 13 — Retiring an agent (2026-12-12)
+
+Agents are added with a ceremony — a design note, a policy row, a golden set — and they should be removed with one. An agent that no longer earns its place is not harmless: it is a route the supervisor can still choose, a set of traces the reviewers must still read, a model the team still pays for, and a failure mode nobody remembers. Retirement is a decision about the system, not about the agent, and it follows the same discipline as adding one: the policy changes first, the code follows, and the evidence is kept.
+
+### When an agent has earned retirement
+
+Three reasons, and only three. It is superseded: a newer agent does the same work better, and the old one's routes are a subset of the new one's. It is too expensive for what it does: the general agent handles its tasks at a lower cost with the same correctness, and the specialist's margin no longer buys anything. Or it is unreliable: its failure rate stays above the bar after two fixes, and the supervisor's retry budget is spent covering for it. A fourth reason sometimes offered — "nobody remembers what it does" — is not a reason to retire it; it is a reason to read its traces first, because an agent nobody remembers may be the one handling the edge cases.
+
+The decision is made at the monthly review from Part 12, with the score in hand: the agent's correctness, its cost, and the tasks only it could do. If the review cannot name the tasks only it could do, that is the answer — there are none, and it can go. If it can, those tasks are the retirement's real work: each one needs a new home before the agent leaves, or a deliberate decision that the task no longer matters.
+
+### The retirement sequence
+
+Retirement happens in four steps, in order, and none of them is "delete the code". First, stop routing new work to it: the policy row is removed, and the supervisor's routing is re-scored on the same month to confirm the work lands somewhere sensible — not on the most expensive agent by default. Second, drain the in-flight work: tasks already assigned finish, or are handed off with their context, and nothing new is started. Third, a grace period: the agent stays registered but unroutable, for one release cycle, while the team watches for the task that only it could do — the one the review missed. A task that arrives with no valid route during the grace period is the system saying the retirement was premature, and the policy edit is reverted while the team looks again. Fourth, removal: the registry entry, the policy rows, and the agent's tests go, and the change is recorded with the reason and the date.
+
+What stays is the evidence. The retired agent's traces stay in the golden set's history, marked with the agent that produced them, so a future regression can be traced to a route that no longer exists. The policy's history keeps the row, marked retired, so the team can see what the system used to do and why it stopped. Deleting the history along with the agent is how a team re-adds, a year later, the agent it retired for a good reason it no longer remembers.
+
+### The test for this part
+
+Pick an agent — a real one, or a synthetic duplicate of one — and retire it. Remove its policy row, re-score the month, and confirm every task lands on a sensible agent and none lands on the most expensive by default. Drain its in-flight work, then run the grace period: send the task only it could do, if there was one, and confirm the system reports no valid route instead of routing it badly. Then remove it, and confirm the registry refuses to start with a policy row naming it, and the golden set still contains its traces, marked retired. Finally, try to re-add it without a review decision, and confirm the process — not the code — stops you: retirement is reversible by a policy edit, and only by one.
 
 ### What I will add next in this file
 
-
-### What I will add next in this file
-
-- Part 13: retiring an agent — removing a worker without breaking the supervisor's policy.
+- Part 14: the supervisor's own failure — when the router is the thing that is wrong.
