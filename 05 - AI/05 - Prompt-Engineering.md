@@ -577,6 +577,26 @@ The decision the scores inform is which provider is primary for which task, and 
 
 Take the bookings assistant's prompt and run the full golden set against two providers — a real second provider, or the same provider at a different model version if a second is unavailable — and record the score per case, per provider. Find the cases that diverge and sort them: a role difference, an output-format difference, a temperature difference, or a genuine capability gap. Fix the divergences that are adapter problems — system-role folding, schema attachment — in the adapter, and re-run to confirm the divergence closes. Then simulate the fallback: disable the primary, run the set against the fallback alone, and confirm the score and the failing cases are already known, because they were measured in advance. If the same prompt cannot be scored on two providers, the prompt is not portable — it is coupled to one provider's machinery, and the coupling is undocumented.
 
+## Part 9 — The prompt review (2026-12-13)
+
+A prompt change is a behaviour change shipped to every user at once, so it gets reviewed like code — but the checklist is not the code checklist. Part 6 built the CI gate and Part 3 the golden set; review is the human step those gates cannot do: reading the words and asking what they will do to a request nobody tested. "Approved" has to mean something specific, or review becomes a rubber stamp with a comment thread.
+
+### Who reviews, and what they check
+
+Two reviewers, for two different risks. The first is an engineer who did not write the change: they check the mechanics — the prompt version is bumped, the golden set ran, the delta per case is in the pull request, and no provider-specific wording leaked in (Part 8). The second is someone who owns the domain — for the clinic assistant, a person who knows what the clinic actually offers: they check the promises. A prompt that tells patients the clinic bulk-bills, offers telehealth, or can move an appointment to Sunday is making commitments the business must keep, and no golden case catches a promise that was never true. If the domain reviewer cannot be found, the change waits; a prompt reviewed only by engineers is a contract signed by one party.
+
+The author supplies the evidence, not the reviewer. The pull request carries the diff, the golden-set delta, three sampled live runs the change would have altered (Part 7), and a plain statement of intent: what behaviour changes, for which requests, and what deliberately does not change. A reviewer who has to reconstruct intent from the diff will approve the diff they imagine, not the one that ships.
+
+### What "approved" means
+
+Approval is three statements, each checkable later. The behaviour change is intended: the named requests will be answered differently, and that is wanted. The evidence supports it: the golden set passes, the diverging cases are named, and any regression is accepted in writing with its cases listed. The rollback is ready: the previous prompt version can be restored by config alone (Part 4), and the reviewer has seen how. An approval that does not cover all three is a comment, not an approval — and the distinction matters on the day a prompt change misbehaves and the team asks who decided this was safe. The answer should be a name and a checklist, not a green tick.
+
+Small changes are not exempt, but they are fast-tracked honestly: a typo fix or a rewording that passes the full golden set with zero delta needs one reviewer and the delta as evidence. The fast track is defined by the evidence — zero delta, no new promise — not by the size of the diff. A one-line change that adds a promise is a large change wearing a small diff.
+
+### The test for this part
+
+Take the next prompt change, however small, and run it through the full review: author supplies diff, delta, sampled runs, and intent; an engineer checks mechanics; a domain owner checks promises; approval records the three statements. Then plant a fault — a line promising a service the clinic does not offer — in a separate change with a clean golden-set run, and confirm the domain review catches what the gate did not. Finally, fast-track a typo fix and confirm it ships with one reviewer and the zero-delta evidence attached. If a promise can ship without a domain reader, review is decoration; if a typo needs two reviewers and a meeting, the process will be bypassed within a month.
+
 ### What I will add next in this file
 
-- Part 9: the prompt review — who reads it, what they check, and what "approved" means.
+- Part 10: retiring a prompt — when the feature goes, what happens to its versions, cases, and sampled runs.
