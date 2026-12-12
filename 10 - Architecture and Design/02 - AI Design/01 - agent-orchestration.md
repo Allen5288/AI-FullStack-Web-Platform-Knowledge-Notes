@@ -1114,6 +1114,26 @@ What stays is the evidence. The retired agent's traces stay in the golden set's 
 
 Pick an agent — a real one, or a synthetic duplicate of one — and retire it. Remove its policy row, re-score the month, and confirm every task lands on a sensible agent and none lands on the most expensive by default. Drain its in-flight work, then run the grace period: send the task only it could do, if there was one, and confirm the system reports no valid route instead of routing it badly. Then remove it, and confirm the registry refuses to start with a policy row naming it, and the golden set still contains its traces, marked retired. Finally, try to re-add it without a review decision, and confirm the process — not the code — stops you: retirement is reversible by a policy edit, and only by one.
 
+## Part 14 — The supervisor's own failure (2026-12-13)
+
+Every part so far assumed the supervisor is the reliable one: it routes, retries, scores, and retires. But the supervisor is also software, also a model call, and also a single point through which every task passes. When an agent fails, the system has a retry budget and a fallback route. When the supervisor fails, the question is what the system does with no router — and the answer must be designed before it happens, because it will happen at the worst time: under load, mid-incident, with tasks already in flight.
+
+### The ways a supervisor fails
+
+Three shapes, with different defences. It crashes or times out: no routing decision arrives, and tasks queue. The defence is a deadline on the routing call itself and a default route per task shape — the safe, general agent, or a human queue — chosen in advance in the policy, not improvised by whichever caller times out first. It routes badly: decisions arrive but are wrong, systematically, after a policy edit or a model change. The defence is the Part 12 score computed continuously, not monthly, with an alarm on the routing-failure rate — and a one-step rollback of the policy to the previous version, rehearsed. It routes in circles: agent A's failure sends the task to B, B's failure sends it back to A, and the retry budget burns without progress. The defence is a budget on total hops per task, counted by the supervisor's caller, not by the supervisor — a supervisor that has lost track of a task cannot be trusted to count its hops.
+
+Underneath all three is the same principle: the supervisor's state must be reconstructable from the traces. Routing decisions are recorded before they are acted on — task, chosen agent, policy version, reason — so a restarted supervisor can see what was decided, and in-flight tasks are resumed or safely re-routed rather than duplicated. A supervisor that holds the only copy of what it decided turns its own restart into data loss.
+
+### Degrading without the router
+
+The degraded mode is deliberately boring: new tasks go to the default route or wait in a visible queue with a stated delay, in-flight tasks finish with their agents, and nothing is silently dropped. Boring is the point — the failure of the cleverest component should produce the simplest behaviour. What degraded mode must never do is guess: a caller that invents its own routing when the supervisor is down has created a second, unreviewed policy that will outlive the incident. Callers ask, wait, or take the documented default. They do not improvise.
+
+Recovery is also a designed step, not a restart and a hope. The supervisor returns, reads its recorded decisions, reconciles in-flight tasks, and only then resumes routing new work — with the policy version it was running, unless the failure was the policy, in which case the rollback happens first and the score from Part 12 confirms the old policy routes the queued tasks sensibly before they are released.
+
+### The test for this part
+
+Kill the supervisor mid-run, with tasks in flight, and confirm: new tasks take the documented default or queue visibly, in-flight tasks finish or resume without duplication, and no caller invents a route. Then corrupt the policy — route one task shape to the wrong agent — and confirm the routing-failure alarm fires and the rollback restores sane routing for the queued tasks. Finally, build a loop: two agents that fail each other's tasks back and forth, and confirm the hop budget stops the task and reports it, rather than burning retries until the deadline. If killing the router loses or duplicates work, the supervisor is a single point of failure wearing a design document.
+
 ### What I will add next in this file
 
-- Part 14: the supervisor's own failure — when the router is the thing that is wrong.
+- Part 15: the cost ceiling — budgets per task, per day, and what stops when they are hit.
