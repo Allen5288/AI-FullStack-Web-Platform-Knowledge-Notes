@@ -1087,6 +1087,26 @@ The cost is paid once, at the split, and it is real: the contract suite is divid
 
 Take a port with a method that half its adapters refuse to implement, and split it: the methods one caller needs in one port, the rest in another, with the shared method — if there is one — in a third port or split with it. Confirm every existing adapter still passes the contract suite, implementing the ports it can and declaring the ones it cannot. Then change one of the new ports — add a method, change a result — and confirm the other port's tests do not move. Finally, check the registry: it refuses to wire an adapter that declares a port it does not implement, and the deprecation of the old port carries a removal date. If the split cannot be made without touching an adapter, the methods were not separable, and the port was one job after all.
 
+## Composing ports: the facade that hides them (2026-12-13)
+
+The previous section split one port into two; this one is the mirror move. Sometimes two ports are always used together, in the same order, with the same failure handling — the booking store and the notifier, the payment port and the receipt port — and every caller repeats the same three-line dance. That repetition is a missing abstraction, but the fix is not to merge the ports back together. It is a facade in the core: one small interface that composes the two ports and owns the dance, while the ports underneath stay separate, separately testable, and separately replaceable.
+
+### When composition is real, and when it is convenience
+
+The sign composition is real is that the sequence has rules. Book then notify, and if notify fails the booking still stands but is flagged; charge then receipt, and if the receipt fails the charge is not rolled back. Those rules — ordering, partial failure, what the caller is told — are business logic, and business logic duplicated across callers will diverge. The facade is where the rules live once. The sign it is mere convenience is that callers only want fewer imports: the sequence has no rules, failures are independent, and the facade would be a bag of pass-through methods. A pass-through facade adds a layer every change must cross and buys nothing; the import was cheaper.
+
+The facade is a core service, not a port. It depends on ports; nothing depends on it through an interface unless a caller genuinely needs to substitute it. This keeps the dependency direction clean: adapters implement ports, the facade composes ports, callers use the facade. The contract suites still run against the ports and their adapters, and the facade gets its own tests with fake ports — including the partial-failure cases, which are the whole reason it exists.
+
+### What the facade must not hide
+
+A facade hides sequence, not failure. If notify fails after a booking, the caller learns the booking stands and the notification is pending — the facade returns that state, it does not swallow the error into a success or collapse it into a failure that invites a duplicate booking on retry. Hiding the ports also does not hide their versions: the registry still wires each port's adapter and enforces each version, and the facade is constructed by the composition root from the wired ports, so a missing adapter still fails at startup, naming the port, not inside the facade at first use.
+
+The cost is one more named thing and one more test file. The return is that the dance exists once: when the rule changes — notify before confirm, receipt only above a threshold — it changes in one place, and every caller inherits it. The split from the previous section and the facade here are the same judgement in opposite directions: interfaces follow callers and rules, not method counts.
+
+### The test for this part
+
+Find two ports every caller uses together and write the facade that owns their sequence, with fake-port tests for the partial-failure cases: second step fails, first step stands, caller is told exactly that. Confirm the contract suites for both ports run unchanged, and the composition root still fails at startup when either adapter is missing. Then try the convenience version — a facade whose methods only forward — and delete it, confirming nothing got harder. If removing the facade changes no caller, it was decoration; if the partial-failure rule exists in two callers, the facade is overdue.
+
 ### What I will add next in this file
 
-- Composing ports: when two ports belong together, and the facade that hides them.
+- Testing the composition root itself: proving the wiring, not just the parts.
