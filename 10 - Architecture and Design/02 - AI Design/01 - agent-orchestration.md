@@ -1134,6 +1134,20 @@ Recovery is also a designed step, not a restart and a hope. The supervisor retur
 
 Kill the supervisor mid-run, with tasks in flight, and confirm: new tasks take the documented default or queue visibly, in-flight tasks finish or resume without duplication, and no caller invents a route. Then corrupt the policy — route one task shape to the wrong agent — and confirm the routing-failure alarm fires and the rollback restores sane routing for the queued tasks. Finally, build a loop: two agents that fail each other's tasks back and forth, and confirm the hop budget stops the task and reports it, rather than burning retries until the deadline. If killing the router loses or duplicates work, the supervisor is a single point of failure wearing a design document.
 
+## Part 15 — The cost ceiling (2026-12-14)
+
+Part 12 scored cost after the fact and Part 14 kept the system alive without its supervisor. Neither stopped the bill. A multi-agent system has a failure mode no single call has: a task that is merely expensive becomes, through retries, handoffs, and a supervisor that keeps choosing the strong agent, a task that costs a hundred times its value — correctly, politely, and within every individual limit. The ceiling is the limit that applies to the whole, and like the hop budget in Part 14 it is enforced by someone other than the component spending the money.
+
+### Three budgets, three different stops
+
+A per-task budget caps one piece of work: when it is hit, the task stops and reports what it has, rather than degrading silently to a weaker answer the caller cannot distinguish. A per-day budget caps the system: when it is hit, new tasks queue or take the documented default route, and the alarm goes to a human — a day budget hit at 9am is a routing or abuse problem, not a finance problem. A per-agent budget caps one specialist: when it is hit, the supervisor's policy treats that agent as unavailable and routes around it, which is exactly the retirement drill from Part 13 run for a day instead of forever. Each budget has a different stop because each protects a different thing: the task's value, the month's bill, and the system's shape.
+
+Budgets are counted in money, not tokens, because tokens are not comparable across agents and money is what the ceiling protects. The count is kept outside the supervisor — in the same trace store that records routing decisions — so a restarted or misbehaving supervisor cannot reset its own allowance. Estimates are allowed where exact prices arrive late, but the estimate is conservative: a ceiling that is only checked against last hour's invoice is a report, not a ceiling.
+
+### The test for this part
+
+Set a per-task budget low enough to hit, run a task that retries and hands off, and confirm it stops at the ceiling and reports partial work instead of finishing expensively. Set a per-agent budget to zero and confirm the supervisor routes around that agent with the policy re-scored, as in retirement. Then simulate the day budget hitting mid-morning and confirm new tasks queue visibly, in-flight tasks finish, and the alarm names the agent and task shape that spent the money. Finally, restart the supervisor mid-task and confirm the spent amount survives. If any ceiling can be reset by the component it constrains, it is a suggestion with a number attached.
+
 ### What I will add next in this file
 
-- Part 15: the cost ceiling — budgets per task, per day, and what stops when they are hit.
+- Part 16: human handoff — when the right route is a person, and what context travels with the task.
