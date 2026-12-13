@@ -1107,6 +1107,20 @@ The cost is one more named thing and one more test file. The return is that the 
 
 Find two ports every caller uses together and write the facade that owns their sequence, with fake-port tests for the partial-failure cases: second step fails, first step stands, caller is told exactly that. Confirm the contract suites for both ports run unchanged, and the composition root still fails at startup when either adapter is missing. Then try the convenience version — a facade whose methods only forward — and delete it, confirming nothing got harder. If removing the facade changes no caller, it was decoration; if the partial-failure rule exists in two callers, the facade is overdue.
 
+## Testing the composition root itself (2026-12-14)
+
+Every previous section tested the parts: contract suites for ports, fake-port tests for facades, registry checks for versions. None of them tested the wiring — the composition root that chooses adapters per environment and hands the core a working system. Wiring failures are startup failures: the missing adapter, the wrong version, the test double wired into production. They are also the failures every other test is blind to, because every other test constructs its own object graph and therefore tests its own wiring, not the real one.
+
+### What a root test asserts
+
+A composition root test builds the system the way production builds it — same registry, same environment selection, same failure policy — with only the outermost adapters replaced by fakes where a real backend would be slow or costly, and asserts three things. First, completeness: every port the core needs is wired, and removing any one adapter fails startup naming that port, as the facade section required. Second, identity: the adapter wired for each port is the one the environment asks for — the production root wires the real store, the test root wires the fake, and a test that passes against the fake while production wires something else is caught here, not in production. Third, policy: the failure behaviour chosen per environment actually engages — the root that is supposed to refuse to start without its notifier refuses, and the one allowed to degrade degrades with the flag set.
+
+The test is deliberately shallow. It does not re-run the contract suites or exercise business rules through the wired graph; one smoke path — book, notify, confirm — proves the graph is connected, and the depth stays in the suites that already exist. A root test that grows business assertions becomes a second, worse integration suite that nobody dares delete.
+
+### The test for this part
+
+Build the production root with fakes at the edges and run one smoke path through it. Then break the wiring four ways — remove an adapter, wire a stale version, wire the test double into the production root, flip a failure policy — and confirm each break fails this test with a message naming the port and the environment. Finally, check the opposite: change a business rule inside the core and confirm the root test does not move. If a wiring break can reach production, the root is untested; if a rule change breaks the root test, it has become the integration suite it was meant not to be.
+
 ### What I will add next in this file
 
-- Testing the composition root itself: proving the wiring, not just the parts.
+- Configuration as a port: where settings enter the core, and who validates them.
