@@ -597,6 +597,20 @@ Small changes are not exempt, but they are fast-tracked honestly: a typo fix or 
 
 Take the next prompt change, however small, and run it through the full review: author supplies diff, delta, sampled runs, and intent; an engineer checks mechanics; a domain owner checks promises; approval records the three statements. Then plant a fault — a line promising a service the clinic does not offer — in a separate change with a clean golden-set run, and confirm the domain review catches what the gate did not. Finally, fast-track a typo fix and confirm it ships with one reviewer and the zero-delta evidence attached. If a promise can ship without a domain reader, review is decoration; if a typo needs two reviewers and a meeting, the process will be bypassed within a month.
 
+## Part 10 — Retiring a prompt (2026-12-14)
+
+Prompts are added with a review and retired with a shrug, and the shrug is where the risk lives. When a feature goes, its prompt versions, golden cases, and sampled runs do not become worthless — they become evidence. Delete them with the feature and the next team cannot answer the simplest questions: what did this assistant promise patients, when did that change, and did anyone approve it. Retirement is archiving with intent, not deletion with relief.
+
+### What stops, what stays
+
+Three things stop on a stated date: the prompt stops serving traffic, its version stops being editable, and its golden set stops gating changes. Three things stay: every shipped version, frozen and readable; the golden cases with their provenance, marked retired rather than removed; and the sampled runs, kept under the same redaction and retention rules they were collected under — retirement is not a reason to keep personal data longer, and the retention clock from Part 7 keeps running. A retired prompt that can still be edited is not retired; it is a draft with a history nobody trusts.
+
+The order matters. Traffic stops first, by config, with the rollback from Part 4 still available for one release cycle in case the retirement itself was the mistake. Only after that cycle are the serving credentials, provider keys, and routing rows removed — a prompt with no traffic but live keys is a cost and a security surface with no owner. The domain reviewer from Part 9 signs the retirement the same way they signed the promises: the clinic confirms nothing still points patients at the retired assistant — no web page, no phone script, no printed QR code in the waiting room.
+
+### The test for this part
+
+Retire a prompt end to end: stop traffic by config, confirm the rollback still works inside the grace cycle, then remove keys and routing and confirm a request fails closed rather than falling back to some default prompt. Check the archive: every shipped version readable and uneditable, golden cases present and marked retired, sampled runs still redacted and on their retention clock. Then try the two failure modes — edit a retired version, and point a live route at it — and confirm both are refused. If retiring a prompt deletes its history, the archive is a bin; if it keeps serving by accident, retirement was a comment.
+
 ### What I will add next in this file
 
-- Part 10: retiring a prompt — when the feature goes, what happens to its versions, cases, and sampled runs.
+- Part 11: prompts for tools — instructions that call functions, and where the contract really lives.
