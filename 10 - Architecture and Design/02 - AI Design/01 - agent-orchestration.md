@@ -1148,6 +1148,20 @@ Budgets are counted in money, not tokens, because tokens are not comparable acro
 
 Set a per-task budget low enough to hit, run a task that retries and hands off, and confirm it stops at the ceiling and reports partial work instead of finishing expensively. Set a per-agent budget to zero and confirm the supervisor routes around that agent with the policy re-scored, as in retirement. Then simulate the day budget hitting mid-morning and confirm new tasks queue visibly, in-flight tasks finish, and the alarm names the agent and task shape that spent the money. Finally, restart the supervisor mid-task and confirm the spent amount survives. If any ceiling can be reset by the component it constrains, it is a suggestion with a number attached.
 
+## Part 16 — Human handoff (2026-12-15)
+
+Every earlier part assumed the right route was another agent: a stronger one, a cheaper one, a default when the supervisor dies. Sometimes the right route is a person — the request is ambiguous in a way only the customer can resolve, the cost of being wrong (Part 8) exceeds what any agent should carry, or the task has hit the ceiling from Part 15 and partial work needs a human decision. Handoff is a routing decision like any other, made by policy, recorded in the trace, and scored afterwards. A system where agents escalate by giving up — an error, a timeout, a shrug in the output — has handoff as a failure mode instead of a feature.
+
+### What travels with the task
+
+The person receiving the task should not have to reconstruct it. The handoff package is the trace made readable: what was asked, what was tried, which agents touched it and what each concluded, what it has cost so far, and the specific question the human is being asked to decide. That last item is the one most often missing. "Needs review" transfers the whole problem; "the customer asked for Tuesday, the only slot is Thursday — offer it or waitlist them?" transfers a decision. The package also states what happens while waiting: whether the customer has been told, what they were told, and what the deadline is before the task expires or takes the documented default.
+
+The return path matters as much as the exit. The human's decision re-enters the system as a recorded routing input, not as an untracked edit: the supervisor resumes or closes the task from that decision, and the outcome joins the golden set (Part 9) so the next similar task is scored against what the human actually chose. Handoffs that leave the system and never return teach it nothing, and the same task will be handed off forever. The handoff rate itself is a metric with two failure directions: too high means the policy is timid or an agent is weak; zero, in any system touching real customers, usually means the threshold is set where nobody dares use it.
+
+### The test for this part
+
+Run three tasks designed to hand off — an ambiguous request, a high cost-of-being-wrong decision, a task that hits its budget ceiling — and confirm each arrives with the package: history, cost, the specific question, the waiting state, and the deadline. Answer one and confirm the task resumes from the recorded decision and the case lands in the golden set. Then check the metrics: handoff rate by task shape, time to human decision, and how often the human's answer matched what the agent would have done. If the human has to ask what happened, the package failed; if the decision never returns, the system cannot learn where its own boundary should be.
+
 ### What I will add next in this file
 
-- Part 16: human handoff — when the right route is a person, and what context travels with the task.
+- Part 17: the agent registry — what the supervisor knows about each agent, and who keeps it true.
