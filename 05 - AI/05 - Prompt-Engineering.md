@@ -611,6 +611,20 @@ The order matters. Traffic stops first, by config, with the rollback from Part 4
 
 Retire a prompt end to end: stop traffic by config, confirm the rollback still works inside the grace cycle, then remove keys and routing and confirm a request fails closed rather than falling back to some default prompt. Check the archive: every shipped version readable and uneditable, golden cases present and marked retired, sampled runs still redacted and on their retention clock. Then try the two failure modes — edit a retired version, and point a live route at it — and confirm both are refused. If retiring a prompt deletes its history, the archive is a bin; if it keeps serving by accident, retirement was a comment.
 
+## Part 11 — Prompts for tools (2026-12-15)
+
+When a prompt can call functions, the words stop being the whole contract. The model reads three things: the instruction, each tool's name and description, and each tool's parameter schema. A vague instruction with precise schemas usually works; a precise instruction with a vague schema fails in ways that look like disobedience. "Book the patient in" is clear English and a useless contract if the booking tool accepts a free-text date, an optional patient id, and a service name the clinic spells three ways. The contract lives where the arguments are defined, and the prompt's job is to explain when to call, not to re-describe what the schema already enforces.
+
+### Descriptions are prompts too
+
+Every tool description is prompt text, versioned and reviewed like the rest (Parts 4 and 9), because changing a description changes behaviour as surely as changing the system prompt. A good description states what the tool does, when to use it, when not to use it, and what it returns — including the empty and error cases, so "no slots" is a result the model can report rather than a failure it retries around. Parameter descriptions carry the same weight: units, timezone, allowed values, and an example. If a parameter needs a paragraph in the system prompt to be filled in correctly, the paragraph belongs in the parameter description, where it sits next to the field it explains and travels with the tool when another prompt reuses it.
+
+The failure modes are also new. The model can call the right tool with invented arguments, call a read tool where a write was needed, or call a write tool twice because the first result was ambiguous. The defences are mechanical, not rhetorical: validate arguments server-side as if they came from the public internet, make write tools idempotent or require a confirmation step for anything irreversible, and return results that state plainly what changed — "booked, reference B-1042" — so a second call has nothing to fix. Telling the model "be careful" is not a control; a schema that cannot express a double booking is.
+
+### The test for this part
+
+Take one tool-calling prompt and move every argument rule out of the system prompt into the schemas and descriptions, then run the golden set (Part 6) with tool calls recorded: correct tool, correct arguments, no duplicate writes. Plant the three faults — an invented patient id, an ambiguous date, a repeated booking call — and confirm each is refused or absorbed by validation and idempotency, not by the model's good manners. Finally, change one tool description and confirm it goes through the same review and version bump as a prompt change. If the contract lives in prose the model may skim, the first unusual request will find the gap; if it lives in the schema, the gap cannot be expressed.
+
 ### What I will add next in this file
 
-- Part 11: prompts for tools — instructions that call functions, and where the contract really lives.
+- Part 12: prompts for retrieval — instructing the model to use evidence, and to say when there is none.
