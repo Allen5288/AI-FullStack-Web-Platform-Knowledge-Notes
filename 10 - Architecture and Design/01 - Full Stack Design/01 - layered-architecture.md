@@ -1121,6 +1121,20 @@ The test is deliberately shallow. It does not re-run the contract suites or exer
 
 Build the production root with fakes at the edges and run one smoke path through it. Then break the wiring four ways — remove an adapter, wire a stale version, wire the test double into the production root, flip a failure policy — and confirm each break fails this test with a message naming the port and the environment. Finally, check the opposite: change a business rule inside the core and confirm the root test does not move. If a wiring break can reach production, the root is untested; if a rule change breaks the root test, it has become the integration suite it was meant not to be.
 
+## Configuration as a port (2026-12-15)
+
+Every previous section kept the core ignorant of its surroundings: ports for storage, notification, time. Configuration is the surrounding that sneaks back in — a core service reading an environment variable directly, a default buried in a constructor, a feature flag checked three layers deep. Each one is a hidden dependency: the core now behaves differently depending on state no test set up and no composition root wired, and the root test from the previous section cannot see it because the wiring it checks is not where the value enters.
+
+### Settings enter at the root, validated once
+
+Treat configuration the way adapters are treated. The composition root reads the raw environment — variables, files, secret store — validates it once against a schema that names every setting, its type, its allowed range, and whether it is required, and hands the core a plain, typed settings object through the same construction path as its ports. The core never reads the environment, never parses a string into a number, and never supplies its own default for a value that matters: a missing required setting fails startup naming the setting, exactly as a missing adapter fails naming the port. Defaults live in one place, in the root, where a reviewer can see what production runs when nobody sets anything.
+
+Not every setting deserves this. A value that changes behaviour a customer can see — a booking window, a reminder lead time, a price — is configuration and goes through the port. A constant of the domain — minutes in an hour, the clinic's opening days as a business rule — is code, and dressing it as configuration only creates a second place to be wrong. Secrets are a third category again: they enter through the root like other settings, but they are never logged, never included in the settings object the core can print, and never given defaults at all. A default secret is a published secret.
+
+### The test for this part
+
+Build the production root with a deliberately broken environment — a required setting missing, a number out of range, a flag misspelled — and confirm startup fails each time naming the setting, before any port is wired. Then change a customer-visible setting through configuration alone and confirm behaviour changes with no code change, and grep the core for environment access and confirm there is none. Finally, print the settings object the way a debug endpoint might and confirm no secret appears. If a setting can be wrong in production without failing startup, configuration is a rumour the core believes; if the core reads the environment itself, the composition root is wiring a system it does not fully describe.
+
 ### What I will add next in this file
 
-- Configuration as a port: where settings enter the core, and who validates them.
+- Time as a port: clocks, timezones, and the tests that only fail at midnight.
