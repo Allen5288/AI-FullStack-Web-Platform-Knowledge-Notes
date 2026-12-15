@@ -1135,6 +1135,20 @@ Not every setting deserves this. A value that changes behaviour a customer can s
 
 Build the production root with a deliberately broken environment — a required setting missing, a number out of range, a flag misspelled — and confirm startup fails each time naming the setting, before any port is wired. Then change a customer-visible setting through configuration alone and confirm behaviour changes with no code change, and grep the core for environment access and confirm there is none. Finally, print the settings object the way a debug endpoint might and confirm no secret appears. If a setting can be wrong in production without failing startup, configuration is a rumour the core believes; if the core reads the environment itself, the composition root is wiring a system it does not fully describe.
 
+## Time as a port (2026-12-16)
+
+Every rule that mentions a deadline, a window, or "today" depends on a clock, and a core that reads the system clock directly has a hidden dependency exactly like the environment access the previous section removed. Worse, it is a dependency that changes while tests run: the booking that was inside its window at 23:59 is outside it at 00:01, and a test suite that passes all day can fail at midnight for reasons nobody wrote down. Time enters through a port like storage and configuration do — the composition root wires the real clock, tests wire a fixed or stepping one, and the core asks the port what time it is instead of finding out for itself.
+
+### Two clocks, and which one the rule means
+
+There are two different questions hiding in "now". How much time has passed — a timeout, a retry budget, a session age — wants a monotonic clock that never jumps backwards when the machine syncs. What time it is for the customer — opening hours, a reminder 24 hours before, a date on an invoice — wants wall-clock time in a named timezone, stored and compared in UTC and converted only at the edge where a human reads it. Mixing them is the classic bug: a duration computed from wall-clock timestamps across a daylight-saving change is an hour wrong twice a year, in the direction that sends reminders at 3am. The port makes the choice explicit: one method for instants, one for elapsed time, and the core states which rule it is applying.
+
+Scheduling is the same port seen from the other side. "Run this in two hours" and "run this at 8am Sydney time" are different promises, and only the second survives a restart, a deploy, or a timezone change if it is stored as an instant with its timezone named. A timer held in memory is a promise the process makes to itself; a stored due-time checked against the clock port is a promise the system can keep after it dies.
+
+### The test for this part
+
+Wire a stepping clock into the core and walk a booking across its window boundary, a reminder across its lead time, and a date across midnight in the customer's timezone, confirming each rule flips exactly once at the documented instant. Then simulate a daylight-saving transition and a wall-clock jump backwards, and confirm durations computed from the monotonic side do not move. Finally, grep the core for direct clock access and confirm there is none outside the port. If a test can only fail at midnight, time is still a hidden dependency; if the clock is a port, midnight is just another input.
+
 ### What I will add next in this file
 
-- Time as a port: clocks, timezones, and the tests that only fail at midnight.
+- Randomness and identity as ports: ids, jitter, and deterministic tests.
