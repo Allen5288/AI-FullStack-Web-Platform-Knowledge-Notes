@@ -1162,6 +1162,20 @@ The return path matters as much as the exit. The human's decision re-enters the 
 
 Run three tasks designed to hand off — an ambiguous request, a high cost-of-being-wrong decision, a task that hits its budget ceiling — and confirm each arrives with the package: history, cost, the specific question, the waiting state, and the deadline. Answer one and confirm the task resumes from the recorded decision and the case lands in the golden set. Then check the metrics: handoff rate by task shape, time to human decision, and how often the human's answer matched what the agent would have done. If the human has to ask what happened, the package failed; if the decision never returns, the system cannot learn where its own boundary should be.
 
+## Part 17 — The agent registry (2026-12-16)
+
+The supervisor routes by fit (Part 8), but fit is only as true as what the supervisor believes about each agent: what it can do, what it costs, how often it succeeds, and whether it is currently allowed to run at all. That belief lives somewhere, and if it lives in the supervisor's code as a hand-written list, it rots — a retired agent stays routable, a new capability never gets traffic, a price change silently breaks the cost ceiling from Part 15. The registry is that belief made explicit: one record per agent, versioned, that routing reads and nothing else invents.
+
+### What a registry entry must say
+
+An entry states identity and version, the task shapes it accepts, its input and output contract, its cost shape (per call, per token, per minute — whichever binds), its latency expectation, and its current state: active, draining, retired. It also states evidence, not adjectives: the golden-set score from Part 9, the recent success rate, the date either was last measured. "Good at summaries" is marketing; "94% on the summary golden set, measured last Tuesday, at this cost" is a routing input. Entries are written by the process that deploys or evaluates the agent, never edited by the agent itself — an agent that can raise its own score or lower its own price in the registry has been given the routing policy to rewrite.
+
+The registry also decides what happens when it is wrong or unavailable. Routing against a stale registry should degrade to the documented default route, not fail open to every agent or fail closed to none. And retirement (Part 10's memory liability, Part 16's handoff) is a registry state change with a drain period, so in-flight tasks finish, new tasks route elsewhere, and the record stays for the trace to explain old decisions.
+
+### The test for this part
+
+Register a new agent version and confirm routing picks it up with no supervisor deploy; retire an agent and confirm new tasks route around it while in-flight work completes; corrupt an entry's cost and confirm the ceiling logic notices rather than overspending quietly. Then make the registry unavailable and confirm routing falls back to the documented default and alarms. Finally, try to edit an entry from the agent's own credentials and confirm it is refused. If the supervisor's knowledge of its agents can drift from reality without an alarm, routing is folklore; the registry is where it becomes data.
+
 ### What I will add next in this file
 
-- Part 17: the agent registry — what the supervisor knows about each agent, and who keeps it true.
+- Part 18: when agents disagree — adjudication without a bigger model.
