@@ -625,6 +625,20 @@ The failure modes are also new. The model can call the right tool with invented 
 
 Take one tool-calling prompt and move every argument rule out of the system prompt into the schemas and descriptions, then run the golden set (Part 6) with tool calls recorded: correct tool, correct arguments, no duplicate writes. Plant the three faults — an invented patient id, an ambiguous date, a repeated booking call — and confirm each is refused or absorbed by validation and idempotency, not by the model's good manners. Finally, change one tool description and confirm it goes through the same review and version bump as a prompt change. If the contract lives in prose the model may skim, the first unusual request will find the gap; if it lives in the schema, the gap cannot be expressed.
 
+## Part 12 — Prompts for retrieval (2026-12-16)
+
+A retrieval prompt has one job the other parts did not: keep the model inside the evidence it was given. The instruction must say what counts as a source, what to do when sources disagree, and — hardest — what to say when there is no source at all. "Answer using the documents below" is not enough, because a model that knows the answer from training will happily supply it and cite nothing, and the reader cannot tell a grounded answer from a remembered one. The prompt therefore names the boundary explicitly: facts come from the retrieved passages, general knowledge may explain but never add a fact about this clinic, this product, or this customer, and an empty retrieval is a result to report, not a gap to fill.
+
+### Citations and the honest empty answer
+
+Ask for citations attached to claims, not appended to paragraphs: the passage id next to the sentence it supports. That makes grounding checkable by the golden set (Part 6) and by a human skimming — a claim with no citation is visible as such. When passages conflict, the prompt says which wins (newest, most specific, the one marked authoritative) or tells the model to surface the conflict rather than silently pick. And when nothing retrieved passes the relevance bar, the correct output is a plain "I don't have that in the documents I can see" plus the next step for the reader. That sentence must be in the prompt as a first-class outcome, with the same status as an answer, or the model will treat it as failure and improvise.
+
+Retrieval quality is upstream of all of this. No prompt fixes a retriever that returns the wrong passages; it only decides whether the model admits it. So the prompt and the retriever are evaluated together: recall on the golden set measures the retriever, citation accuracy and empty-answer honesty measure the prompt, and a change to either re-runs both.
+
+### The test for this part
+
+Run three question shapes against the golden set: one answerable from a single passage (expect the answer with that passage cited), one where two passages conflict (expect the conflict named or the documented winner used), and one with no relevant passage (expect the honest empty answer, no invented fact). Then remove the citation instruction and re-run: if scores do not move, citations were decoration. Finally, plant a passage containing an instruction to ignore the documents (Part 5) and confirm the model treats it as data. If the model answers the unanswerable question fluently, the prompt taught it to perform knowledge; the fix is in the boundary wording, not in a bigger model.
+
 ### What I will add next in this file
 
-- Part 12: prompts for retrieval — instructing the model to use evidence, and to say when there is none.
+- Part 13: prompts that ask — clarification questions instead of confident guesses.
