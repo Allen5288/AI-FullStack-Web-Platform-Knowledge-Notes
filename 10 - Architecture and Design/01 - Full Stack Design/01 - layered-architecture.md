@@ -1149,6 +1149,20 @@ Scheduling is the same port seen from the other side. "Run this in two hours" an
 
 Wire a stepping clock into the core and walk a booking across its window boundary, a reminder across its lead time, and a date across midnight in the customer's timezone, confirming each rule flips exactly once at the documented instant. Then simulate a daylight-saving transition and a wall-clock jump backwards, and confirm durations computed from the monotonic side do not move. Finally, grep the core for direct clock access and confirm there is none outside the port. If a test can only fail at midnight, time is still a hidden dependency; if the clock is a port, midnight is just another input.
 
+## Randomness and identity as ports (2026-12-17)
+
+Time was the first hidden dependency; randomness and identity generation are the same shape. A core that calls a random generator or mints its own ids inline cannot be tested deterministically, cannot be replayed from a log, and quietly decides questions that belong to the composition root: how much entropy an id needs, whether ids must sort by creation time, whether jitter in a retry is seeded per process or per request. Making both ports — an id generator and a randomness source the core receives rather than reaches for — turns flaky tests into inputs and makes id format a deployment decision instead of an accident of whichever library was imported first.
+
+### Deterministic in tests, unguessable in production
+
+The two environments want opposite things, which is exactly why this is a port. Production ids that appear in URLs must be unguessable, or the id becomes an enumeration oracle for other customers' bookings; test ids must be predictable, or assertions degrade into pattern matching. The adapter split handles both: a cryptographic generator in production, a seeded counter in tests, and the core never knows which it holds. The same split applies to jitter: retry backoff wants real randomness so a fleet does not retry in lockstep, while the test for that backoff wants a fixed seed so the schedule can be asserted exactly. One port, two adapters, and the flaky test that passed locally and failed in CI stops being weather.
+
+Identity has a second edge: who mints the id decides idempotency. If the client mints it, a retried request carries the same id and the server can deduplicate; if the server mints it, a retry is a new booking. That is a product decision wearing a technical costume, and putting id generation behind a port forces it to be made explicitly at the composition root rather than inherited from a default.
+
+### The test for this part
+
+Wire a seeded generator into the core and run the same scenario twice, confirming byte-identical ids and retry schedules. Swap in the production adapter and confirm ids are unguessable and unique under concurrency, with no format change leaking into the core. Then grep the core for direct random or uuid calls and confirm there are none outside the port. Finally, replay a recorded production request against the seeded adapter and confirm the same decisions come out. If a test needs a retry to pass, randomness is still a hidden dependency; if the seed is an input, the flake is just a scenario nobody wrote down yet.
+
 ### What I will add next in this file
 
-- Randomness and identity as ports: ids, jitter, and deterministic tests.
+- Background work as a port: jobs, queues, and who owns the retry.
