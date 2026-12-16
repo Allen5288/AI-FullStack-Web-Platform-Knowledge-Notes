@@ -1176,6 +1176,20 @@ The registry also decides what happens when it is wrong or unavailable. Routing 
 
 Register a new agent version and confirm routing picks it up with no supervisor deploy; retire an agent and confirm new tasks route around it while in-flight work completes; corrupt an entry's cost and confirm the ceiling logic notices rather than overspending quietly. Then make the registry unavailable and confirm routing falls back to the documented default and alarms. Finally, try to edit an entry from the agent's own credentials and confirm it is refused. If the supervisor's knowledge of its agents can drift from reality without an alarm, routing is folklore; the registry is where it becomes data.
 
+## Part 18 — When agents disagree (2026-12-17)
+
+Two agents returning different answers is not a failure of the system; it is information the system paid for. The failure is resolving the disagreement by reaching for a bigger model to break the tie, because that teaches the architecture that judgement lives in model size rather than in evidence. Adjudication should be a procedure the supervisor owns: what counts as evidence, which agent's track record weighs more on this task shape, and when disagreement itself is the answer to surface to a human instead of papering over.
+
+### Evidence first, then track record, then escalation
+
+The cheapest adjudicator is the work product. If one agent's answer cites the source passage, passes the schema check, or survives the verification step from Part 9, and the other's does not, there is no tie to break — the checks already decided. Next is track record from the registry (Part 17): an agent with a measured history on this task shape outweighs a newer one, and the weights come from the golden set, not from which output reads more confidently. Confidence is the worst tie-breaker available, because the agent most likely to be wrong on an edge case is often the one that never learned to hedge.
+
+What remains after evidence and track record is genuine ambiguity, and that belongs to a human or to a clarifying question, not to a third model vote. A vote among correlated models manufactures consensus; three agents sharing a base model and a prompt will agree on the same wrong answer and call it robustness. The supervisor's job is to recognise the disagreement class — factual conflict, scope difference, or genuine judgement call — because each resolves differently: facts go back to sources, scope goes back to the task definition, and judgement goes to the person accountable for it.
+
+### The test for this part
+
+Plant a disagreement where one answer is verifiably grounded and the other is fluent but unsupported, and confirm adjudication picks the grounded one and logs why. Plant a second where both pass checks but differ on judgement, and confirm it escalates rather than voting. Then corrupt one agent's registry track record and confirm the weighting changes visibly instead of silently. Finally, make all agents agree on a planted wrong answer and confirm the verification step, not consensus, is what catches it. If disagreement always ends with a model picking a winner, adjudication is just routing with extra steps; if it ends with evidence, weights, or a human, the disagreement was worth paying for.
+
 ### What I will add next in this file
 
-- Part 18: when agents disagree — adjudication without a bigger model.
+- Part 19: agent budgets — tokens, time, and tool calls as hard limits.
