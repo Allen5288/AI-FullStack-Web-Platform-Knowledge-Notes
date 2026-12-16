@@ -639,6 +639,20 @@ Retrieval quality is upstream of all of this. No prompt fixes a retriever that r
 
 Run three question shapes against the golden set: one answerable from a single passage (expect the answer with that passage cited), one where two passages conflict (expect the conflict named or the documented winner used), and one with no relevant passage (expect the honest empty answer, no invented fact). Then remove the citation instruction and re-run: if scores do not move, citations were decoration. Finally, plant a passage containing an instruction to ignore the documents (Part 5) and confirm the model treats it as data. If the model answers the unanswerable question fluently, the prompt taught it to perform knowledge; the fix is in the boundary wording, not in a bigger model.
 
+## Part 13 — Prompts that ask (2026-12-17)
+
+A prompt that always answers is a prompt that sometimes guesses. The missing instruction in most prompts is permission to ask: when the request is underspecified in a way that changes the answer, the correct output is one short clarifying question, not a confident completion built on an invented assumption. "Book me in next week" has no day, no service, and no name; a model told only to be helpful will pick plausible values for all three and present a booking that was never made. The prompt has to name the required fields, say which missing field blocks progress, and make asking a first-class outcome with the same status as answering — the same move Part 12 made for the honest empty answer.
+
+### One question, with the options attached
+
+Asking well is a design problem. One question at a time, because a list of five questions gets one answer. Attach the likely options ("morning or afternoon?") so replying costs the user a word, not a paragraph. And ask only when the answer changes what happens next: if a sensible default exists and the cost of being wrong is low, state the assumption and proceed — "I've assumed the standard service; say if you meant the longer one." The threshold is the cost of a wrong guess multiplied by how hard it is to undo. A wrong opening-hours answer is a shrug; a wrong booking, payment, or medical instruction is not, so those prompts ask earlier and assume less.
+
+There is a failure mode in the other direction: a prompt tuned to ask becomes an interrogation, clarifying details that do not matter while the user repeats themselves. The guard is a budget — at most two clarifying turns before either acting on stated assumptions or handing off to a human — and a rule that information already in the conversation is never asked for again. Asking is a tool for missing facts, not a substitute for reading.
+
+### The test for this part
+
+Run three request shapes: one complete (expect the answer, no question), one missing a blocking field (expect exactly one question naming that field, with options), and one missing only a detail with a safe default (expect the answer with the assumption stated). Then run a two-turn conversation where the user answers the question and confirm the model proceeds without re-asking anything already given. Finally, remove the permission-to-ask instruction and re-run the blocking case: if it still asks, the behaviour came from the model, not the prompt, and will not survive a model swap. If the model books the appointment anyway, the prompt rewarded completion over correctness; the fix is naming the blocking fields, not telling it to be careful.
+
 ### What I will add next in this file
 
-- Part 13: prompts that ask — clarification questions instead of confident guesses.
+- Part 14: prompts for extraction — schemas, nulls, and refusing to invent fields.
