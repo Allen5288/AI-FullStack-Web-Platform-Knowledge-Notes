@@ -653,6 +653,20 @@ There is a failure mode in the other direction: a prompt tuned to ask becomes an
 
 Run three request shapes: one complete (expect the answer, no question), one missing a blocking field (expect exactly one question naming that field, with options), and one missing only a detail with a safe default (expect the answer with the assumption stated). Then run a two-turn conversation where the user answers the question and confirm the model proceeds without re-asking anything already given. Finally, remove the permission-to-ask instruction and re-run the blocking case: if it still asks, the behaviour came from the model, not the prompt, and will not survive a model swap. If the model books the appointment anyway, the prompt rewarded completion over correctness; the fix is naming the blocking fields, not telling it to be careful.
 
+## Part 14 — Prompts for extraction (2026-12-18)
+
+Extraction looks like the safest prompt task there is — the answer is already in the text, the model only has to copy it into fields — and it fails in the most dangerous way: a field that is not in the source comes back filled with something plausible. An invoice with no due date returns a due date thirty days out, because most invoices have one. A resume with no phone number returns a number-shaped string. The schema is satisfied, the JSON parses, and the invented value flows downstream wearing the uniform of a fact. Extraction prompts therefore have one job above all others: make "not present" a first-class, expected answer for every field.
+
+### Null is a value, and the schema must say so
+
+Every field in the schema needs an explicit absent state, and the prompt must name it: return null when the text does not state the value, never infer it from convention, arithmetic, or another field. That last clause matters, because inference is where invention hides — a total computed from line items, a suburb guessed from a postcode, a surname split from a full name by a rule the source never stated. Some derivations are legitimate, but they belong in code after extraction, where they are visible and testable, not inside the prompt where they are neither. The prompt should also demand the evidence span for each field, the exact substring the value came from; a value with no span is a value the model made up, and a cheap substring check in code catches it before anything downstream trusts it.
+
+The failure mode in the other direction is over-nulling: a prompt frightened of invention returns null for values stated in an unusual format — a date written out in words, an amount with the currency after the number. The fix is examples of format variety with the value present, paired with near-identical examples where it is absent, so the model learns the boundary is presence, not format. Extraction quality is measured per field, not per document: precision on present fields and the false-fill rate on absent ones are different numbers, and the second is the one that hurts.
+
+### The test for this part
+
+Take ten documents where every field is present and confirm each value matches its evidence span exactly. Then take the same documents with one field removed from each and confirm that field returns null while the others stay filled — a model that fills the gap has failed the only test that matters. Finally, plant a document where a value appears only in a quoted example or a footer disclaimer and confirm it is not extracted as the document's own. If absent fields come back plausible, the prompt taught completion over copying; if they come back null with spans for everything present, extraction is doing its one job.
+
 ### What I will add next in this file
 
-- Part 14: prompts for extraction — schemas, nulls, and refusing to invent fields.
+- Part 15: prompts for classification — label definitions, borderline cases, and the reject class.
