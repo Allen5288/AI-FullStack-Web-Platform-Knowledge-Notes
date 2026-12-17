@@ -1190,6 +1190,20 @@ What remains after evidence and track record is genuine ambiguity, and that belo
 
 Plant a disagreement where one answer is verifiably grounded and the other is fluent but unsupported, and confirm adjudication picks the grounded one and logs why. Plant a second where both pass checks but differ on judgement, and confirm it escalates rather than voting. Then corrupt one agent's registry track record and confirm the weighting changes visibly instead of silently. Finally, make all agents agree on a planted wrong answer and confirm the verification step, not consensus, is what catches it. If disagreement always ends with a model picking a winner, adjudication is just routing with extra steps; if it ends with evidence, weights, or a human, the disagreement was worth paying for.
 
+## Part 19 — Agent budgets (2026-12-18)
+
+An agent without a budget is a loop with a credit card. Every earlier part in this file assumed the work eventually stops — the supervisor routes, adjudicates, escalates — but nothing so far has said what forces a stop when an agent keeps finding one more thing to check. Budgets are that forcing function, and they come in three currencies that do not convert cleanly: tokens, wall-clock time, and tool calls. A run can be cheap in tokens and ruinous in time, or fast and ruinous in tool calls against a rate-limited API, so each currency needs its own hard limit, set before the run starts and enforced by the supervisor, not requested in the prompt.
+
+### Hard limits live outside the prompt
+
+Telling an agent to "be economical" is a preference; a budget is a mechanism. The supervisor counts tokens, elapsed time, and tool calls as the run proceeds, and at the limit it stops the run and returns whatever partial result exists, labelled partial. The agent's job is to spend well inside the budget, which means the budget must be visible to it — remaining tokens and calls reported back each turn — or it will plan a ten-step investigation on a three-step allowance and deliver nothing. Visibility plus enforcement changes behaviour in a way exhortation never does: an agent that can see the meter wraps up, summarises, and hands back.
+
+Budgets also compose, and composition is where systems overspend quietly. A supervisor with a budget that delegates to three sub-agents each holding the full budget has tripled its allowance without deciding to. The rule is that delegation subdivides: the parent's remaining budget is partitioned among children and its own reserve, and a child that exhausts its share returns partial results rather than borrowing from siblings. The registry from Part 17 is where per-agent-type default budgets live, so a cheap routing agent and an expensive research agent do not inherit the same limits by accident, and the monthly review from Part 12 compares budget against outcome — an agent that always spends its full allowance for marginal gains is telling you the budget, or the agent, is wrong.
+
+### The test for this part
+
+Give an agent a task it cannot finish inside a deliberately small budget and confirm the run stops at the limit with a labelled partial result, not a timeout or an overrun. Delegate to sub-agents and confirm the sum of child spending never exceeds the parent's allowance. Remove the remaining-budget report from the agent's view and confirm completion quality drops — if it does not, the budget was never binding and the limit is decoration. Finally, set a budget of zero tool calls and confirm the agent answers from what it has or escalates, rather than calling anyway. If stopping depends on the agent's goodwill, there is no budget; if the supervisor holds the meter and the switch, cost is a design decision instead of a surprise.
+
 ### What I will add next in this file
 
-- Part 19: agent budgets — tokens, time, and tool calls as hard limits.
+- Part 20: agent observability — traces a human can actually read.
