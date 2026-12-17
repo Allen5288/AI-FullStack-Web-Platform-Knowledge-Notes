@@ -1163,6 +1163,20 @@ Identity has a second edge: who mints the id decides idempotency. If the client 
 
 Wire a seeded generator into the core and run the same scenario twice, confirming byte-identical ids and retry schedules. Swap in the production adapter and confirm ids are unguessable and unique under concurrency, with no format change leaking into the core. Then grep the core for direct random or uuid calls and confirm there are none outside the port. Finally, replay a recorded production request against the seeded adapter and confirm the same decisions come out. If a test needs a retry to pass, randomness is still a hidden dependency; if the seed is an input, the flake is just a scenario nobody wrote down yet.
 
+## Background work as a port (2026-12-18)
+
+Every system grows work that should not happen inside the request: the confirmation email, the reminder, the report export, the webhook retry. The usual implementation reaches for whatever queue the platform offers and sprinkles enqueue calls through the core, and within a year the core knows the queue's name, its serialisation format, and its retry semantics — which means the core can no longer be tested without the queue, and changing queues means surgery. Background work is a port like the others in this file: the core declares "this job must happen" as a value, and an adapter decides how it travels, when it runs, and what happens when it fails.
+
+### The job is a value, the retry is a policy
+
+The port's contract is a job description, not a function call: a type name, a payload of plain data, an idempotency key, and the earliest time it may run. Plain data is the discipline — a job that captures a closure or a live object cannot survive a deploy, a restart, or a move to another process, and those are exactly the events background work exists to outlive. The idempotency key is part of the contract because every real queue delivers at least once; a handler that cannot recognise its own second run will send the email twice, and "the queue duplicated it" is not an excuse the customer accepts.
+
+Retry ownership is the decision teams make by accident. If the adapter retries, the core must classify failures as retryable or terminal, or a permanently invalid job retries until the queue gives up and the dead-letter pile becomes a mystery. If the core retries by re-enqueueing, backoff and attempt counting become core logic that needs the clock port from earlier in this file. Either ownership works; what fails is both layers retrying, multiplying attempts nobody budgeted for, or neither, so a transient outage silently drops work the request already promised. The composition root states the policy once: who retries, how many times, with what backoff, and where exhausted jobs land for a human to see.
+
+### The test for this part
+
+Wire an in-memory adapter into the core and confirm each use case enqueues exactly the jobs it should, with payloads that survive a serialise-deserialise round trip unchanged. Deliver the same job twice and confirm the handler's effect happens once. Make the handler fail with a retryable error and confirm the documented backoff schedule; make it fail terminally and confirm the job lands in the dead-letter path with its payload intact, not in a log line. Finally, grep the core for queue or scheduler imports and confirm there are none outside the port. If a test needs a running queue to pass, background work is still a hidden dependency; if the job is a value, the queue is just one adapter that carries it.
+
 ### What I will add next in this file
 
-- Background work as a port: jobs, queues, and who owns the retry.
+- Files and blobs as a port: storage keys, signed URLs, and who owns expiry.
