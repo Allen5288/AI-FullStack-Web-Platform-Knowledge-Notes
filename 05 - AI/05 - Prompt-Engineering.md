@@ -667,6 +667,20 @@ The failure mode in the other direction is over-nulling: a prompt frightened of 
 
 Take ten documents where every field is present and confirm each value matches its evidence span exactly. Then take the same documents with one field removed from each and confirm that field returns null while the others stay filled — a model that fills the gap has failed the only test that matters. Finally, plant a document where a value appears only in a quoted example or a footer disclaimer and confirm it is not extracted as the document's own. If absent fields come back plausible, the prompt taught completion over copying; if they come back null with spans for everything present, extraction is doing its one job.
 
+## Part 15 — Prompts for classification (2026-12-19)
+
+Classification looks like the easiest prompt task — pick one label from a list — and it fails at the boundaries, because the labels in the prompt are names, not definitions. "Billing", "technical", and "account" are obvious until a customer writes "I was charged twice after I changed my plan", which is all three. The model resolves the ambiguity by whichever label it has seen most often near those words, and two runs of the same ticket can land in different queues. A classification prompt therefore has to define each label by what belongs in it, what does not, and which label wins when two fit — the tie-break rule is part of the taxonomy, not an afterthought.
+
+### Definitions, borderlines, and the reject class
+
+Each label needs three things in the prompt: a one-sentence definition, two or three borderline examples with the correct label and why, and the nearest-neighbour exclusion ("a charge dispute after a plan change is billing, not account"). Borderline examples do the real work; obvious examples only confirm what the model already knows. The fourth requirement is a reject class — "none of the above" as a first-class outcome with the same status as a real label, the same move Parts 12 to 14 made for the honest empty answer. Without it, every out-of-scope input gets force-fitted into the closest label and pollutes that queue's statistics; with it, the reject rate itself becomes a signal that the taxonomy no longer matches the incoming work.
+
+Confidence belongs in the output schema, but only as a routing signal, not as a probability: below a threshold the item goes to a human or a second pass, and the threshold is set from the golden set (Part 6), not from intuition. Multi-label is a taxonomy decision to make explicitly — if tickets genuinely carry two topics, forcing one label manufactures disagreement between runs; if downstream routing needs exactly one queue, the prompt must carry the priority order that picks it.
+
+### The test for this part
+
+Build a golden set weighted towards borderlines, not obvious cases, and measure per-label precision and recall plus the reject rate. Run the same set twice at production settings and confirm labels are stable; instability on a borderline means the definition, not the model, is ambiguous. Feed out-of-scope inputs and confirm they land in the reject class rather than the nearest label. Finally, remove the tie-break rule and re-run: if scores do not move, the rule was decoration; if borderlines scatter, the taxonomy was carrying weight the label names never could.
+
 ### What I will add next in this file
 
-- Part 15: prompts for classification — label definitions, borderline cases, and the reject class.
+- Part 16: prompts for summarisation — length, coverage, and what must never be dropped.
