@@ -1204,6 +1204,20 @@ Budgets also compose, and composition is where systems overspend quietly. A supe
 
 Give an agent a task it cannot finish inside a deliberately small budget and confirm the run stops at the limit with a labelled partial result, not a timeout or an overrun. Delegate to sub-agents and confirm the sum of child spending never exceeds the parent's allowance. Remove the remaining-budget report from the agent's view and confirm completion quality drops — if it does not, the budget was never binding and the limit is decoration. Finally, set a budget of zero tool calls and confirm the agent answers from what it has or escalates, rather than calling anyway. If stopping depends on the agent's goodwill, there is no budget; if the supervisor holds the meter and the switch, cost is a design decision instead of a surprise.
 
+## Part 20 — Agent observability (2026-12-19)
+
+When an agent run goes wrong, the question is never "what did the model output" — that is in the log — it is "why did it do that, and which decision should change". A transcript of prompts and completions does not answer that; it is a pile of text a human must re-read and re-reason. Observability for agents means the run emits a trace structured around decisions: which agent was routed to and why, what it was given, which tools it called with what arguments, what each step cost against the Part 19 budget, and where the supervisor intervened. The trace is the unit Part 9 evaluates and the artefact a human opens at 2 a.m.; it has to be readable by both.
+
+### Traces a human can actually read
+
+Each span in the trace carries the decision, not just the event: routing spans record the candidates considered and the fit scores, tool spans record arguments and a summarised result rather than raw payloads, and adjudication spans record which rule from Part 18 decided. Raw prompts and completions are attached by reference, sampled, because storing everything forever is a cost and privacy problem — the structured skeleton is kept for every run, the bulky text for failures and a sample of successes. Redaction happens at emission, not at read time: secrets and personal data that reach the trace store have already leaked, so tool arguments pass through the same scrubbing the security design applies to logs.
+
+The trace also has to join up with the rest of the system: one correlation id from the incoming request through every agent, tool, and downstream call, so "the booking failed" and "the agent retried the payment tool three times" are the same story told at two altitudes. Cost and latency roll up per run and per agent type into the registry from Part 17, which is what makes the Part 12 monthly review possible — without per-agent spend and outcome, review is opinion. Alerting follows the budgets: a run that exhausts its allowance, a reject-class spike, a tool error rate climbing — signals defined on trace fields, not on log greps.
+
+### The test for this part
+
+Take a failed run from the golden set and hand its trace to someone who did not build the system; confirm they can name the decision that went wrong without reading raw prompts. Replay the trace's routing and tool arguments against a recorded environment and confirm the same decisions emerge. Plant a secret in a tool argument and confirm it never reaches the trace store. Finally, delete the structured spans and keep only transcripts, then time how long the same diagnosis takes — if it is not much slower, the spans were decoration; if the transcript alone cannot answer "why", the trace is doing its job.
+
 ### What I will add next in this file
 
-- Part 20: agent observability — traces a human can actually read.
+- Part 21: agent rollback — undoing what an agent already did.
