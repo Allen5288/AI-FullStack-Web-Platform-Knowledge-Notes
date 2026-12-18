@@ -1177,6 +1177,20 @@ Retry ownership is the decision teams make by accident. If the adapter retries, 
 
 Wire an in-memory adapter into the core and confirm each use case enqueues exactly the jobs it should, with payloads that survive a serialise-deserialise round trip unchanged. Deliver the same job twice and confirm the handler's effect happens once. Make the handler fail with a retryable error and confirm the documented backoff schedule; make it fail terminally and confirm the job lands in the dead-letter path with its payload intact, not in a log line. Finally, grep the core for queue or scheduler imports and confirm there are none outside the port. If a test needs a running queue to pass, background work is still a hidden dependency; if the job is a value, the queue is just one adapter that carries it.
 
+## Files and blobs as a port (2026-12-19)
+
+Every system eventually stores something too big or too binary for the database: the uploaded photo, the generated invoice PDF, the export CSV. The usual implementation hands the core a storage SDK and a bucket name, and within a year bucket paths are string-concatenated in a dozen places, expiry is whoever remembers to clean up, and moving providers means finding every concatenation. Files are a port like the others in this file: the core declares "store these bytes under this logical name, with this lifetime", and an adapter decides where bytes live, how they are addressed, and how they are reached.
+
+### Keys are values, URLs are leases
+
+The port's contract returns a storage key, not a URL. A key is a durable value the core can persist, pass around, and delete by; a URL is a lease — signed, expiring, audience-specific — minted at the edge when a human or another system actually needs the bytes. Systems that persist URLs discover the difference when signatures expire in old emails or a CDN domain changes and every stored link rots. The adapter owns key layout (tenant prefix, date partition, content hash) because layout is an operational concern — listing, lifecycle rules, and blast radius — while the core owns the logical name and the metadata that gives the blob meaning.
+
+Expiry has exactly one owner, stated at the composition root. Either the adapter's lifecycle rules delete by prefix and age, or the core issues deletes through the port when the owning record dies — both is how files leak (each layer assumes the other cleaned up) or vanish early (lifecycle deletes what the core still references). Uploads follow the same split: the core authorises and records intent, the adapter issues a short-lived signed upload target so bytes never transit the API server, and a completion signal — not the client's say-so — marks the blob real. The in-memory adapter for tests stores bytes in a map and mints fake leases, so use cases are tested without a bucket, and the contract tests from earlier in this file pin key stability, lease expiry, and delete semantics across adapters.
+
+### The test for this part
+
+Wire the in-memory adapter into the core and confirm each use case stores, reads, and deletes by key with no URL persisted anywhere. Mint a lease, let it expire, and confirm access fails while the key still resolves to a fresh lease. Delete the owning record and confirm the blob's fate matches the documented expiry owner — gone, or scheduled, but never ambiguous. Finally, grep the core for bucket names, SDK imports, and path concatenation and confirm there are none outside the port. If a stored URL can rot, addressing leaked into the core; if only keys persist, storage is one adapter that can be swapped without a data migration of references.
+
 ### What I will add next in this file
 
-- Files and blobs as a port: storage keys, signed URLs, and who owns expiry.
+- Search as a port: indexing as a projection, and who owns staleness.
