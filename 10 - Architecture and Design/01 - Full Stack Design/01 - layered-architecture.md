@@ -1191,6 +1191,20 @@ Expiry has exactly one owner, stated at the composition root. Either the adapter
 
 Wire the in-memory adapter into the core and confirm each use case stores, reads, and deletes by key with no URL persisted anywhere. Mint a lease, let it expire, and confirm access fails while the key still resolves to a fresh lease. Delete the owning record and confirm the blob's fate matches the documented expiry owner — gone, or scheduled, but never ambiguous. Finally, grep the core for bucket names, SDK imports, and path concatenation and confirm there are none outside the port. If a stored URL can rot, addressing leaked into the core; if only keys persist, storage is one adapter that can be swapped without a data migration of references.
 
+## Search as a port (2026-12-20)
+
+Search arrives as a feature and stays as a second database nobody designed. The core writes records to the primary store, then someone adds a search engine, and within months queries read from the index while writes go to the store, with no stated rule for which one is true. Search is a port like the others in this file: the core declares "find records matching this intent, ranked this way", and an adapter — SQL full-text, a dedicated engine, an in-memory fake — decides how matching and ranking happen. The index behind the adapter is a projection of the primary store, rebuildable from it, never a source of truth in its own right.
+
+### Indexing is a projection, staleness has an owner
+
+The contract has to state staleness plainly. Indexing is asynchronous in every real system — the record commits, then the projection catches up — so search results are eventually consistent whether the team admits it or not. The design question is who owns the gap: the port's contract names the acceptable lag, what a just-written record's search visibility is (read-your-own-write is a feature with a cost, not a default), and how deletion propagates, because a deleted record that still appears in search is a privacy bug wearing a relevance costume. Rebuild is the other half of the contract: the adapter can be dropped and re-projected from the primary store from scratch, on a schedule and on demand, which is what makes changing engines, mappings, or analysers an operational task instead of a migration.
+
+Ranking and filtering split along the same seam as the other ports. Filters that enforce correctness — tenant, permissions, status — belong in the contract as hard constraints the adapter must apply, never as ranking hints, because a permission filter the engine treats as optional is a data leak with good relevance scores. Ranking itself is adapter territory, tuned with the contract tests from earlier in this file: given this corpus and this query, these records in roughly this order, and the forbidden ones absent at any rank.
+
+### The test for this part
+
+Wire the in-memory adapter into the core and confirm search use cases run with no engine present. Write a record, search before indexing catches up, and confirm the behaviour matches the documented staleness rule rather than surprising the caller. Delete a record and confirm it leaves results within the stated window. Drop the index, rebuild from the primary store, and confirm the same queries return the same records. Finally, grep the core for engine query syntax and confirm there is none outside the port. If a rebuild is scary, the index became a database; if it is routine, search is a projection doing its one job.
+
 ### What I will add next in this file
 
-- Search as a port: indexing as a projection, and who owns staleness.
+- Notifications as a port: channels, templates, and who owns delivery proof.
