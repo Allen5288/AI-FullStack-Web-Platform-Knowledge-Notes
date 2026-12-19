@@ -1218,6 +1218,20 @@ The trace also has to join up with the rest of the system: one correlation id fr
 
 Take a failed run from the golden set and hand its trace to someone who did not build the system; confirm they can name the decision that went wrong without reading raw prompts. Replay the trace's routing and tool arguments against a recorded environment and confirm the same decisions emerge. Plant a secret in a tool argument and confirm it never reaches the trace store. Finally, delete the structured spans and keep only transcripts, then time how long the same diagnosis takes — if it is not much slower, the spans were decoration; if the transcript alone cannot answer "why", the trace is doing its job.
 
+## Part 21 — Agent rollback: undoing what an agent already did (2026-12-20)
+
+Every earlier part assumed stopping the run was enough. It is not, once an agent has acted: sent the message, booked the slot, updated the record, charged the card. Rollback for agents is not a database transaction — the world does not roll back — it is a set of compensating actions designed before the agent is allowed to act at all. The rule is simple to state and expensive to retrofit: an agent may only take an action whose undo has been defined, tested, and priced, or whose irreversibility a human has explicitly accepted for that action type.
+
+### Compensation is part of the tool contract
+
+Each tool in the registry from Part 17 carries its compensation alongside its schema: cancel the booking, refund the charge, send the correction, restore the previous field values. The supervisor records, before each mutating call, the prior state needed to compensate — the old value, the created id, the idempotency key — because after the run fails is too late to discover what the record used to say. Rollback then runs compensations in reverse order, and it is itself a run with a budget (Part 19) and a trace (Part 20): a rollback that half-completes and reports success is worse than the original failure, so each compensation is verified, and the ones that cannot complete escalate to a human with the exact list of what is still undone.
+
+Some actions have no compensation, only mitigation: an email read cannot be unread, a message seen cannot be unseen. Those tools are classified irreversible in the registry, and the classification drives the gate — irreversible actions need either a human approval step or a supervisor policy that names the conditions, never just the agent's confidence. Designing the undo also improves the do: tools that return created ids, accept idempotency keys, and report prior state are tools an agent can safely retry, which is the same property Part 18 needed when agents disagreed about what had already happened.
+
+### The test for this part
+
+Run an agent task that mutates three records, force a failure after the second, and confirm rollback restores both to their prior values and reports the third as never attempted. Make one compensation fail and confirm the escalation names exactly that record, not a generic error. Attempt an irreversible tool without its approval gate and confirm the supervisor refuses before the call, not after. Finally, check the registry: any mutating tool with no compensation and no irreversible classification fails the test. If undo depends on someone remembering what the agent did, there is no rollback; if every action carries its compensation, failure is a procedure instead of an incident.
+
 ### What I will add next in this file
 
-- Part 21: agent rollback — undoing what an agent already did.
+- Part 22: agent identity — which principal an agent acts as, and how that is audited.
