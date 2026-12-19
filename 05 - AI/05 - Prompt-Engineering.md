@@ -681,6 +681,20 @@ Confidence belongs in the output schema, but only as a routing signal, not as a 
 
 Build a golden set weighted towards borderlines, not obvious cases, and measure per-label precision and recall plus the reject rate. Run the same set twice at production settings and confirm labels are stable; instability on a borderline means the definition, not the model, is ambiguous. Feed out-of-scope inputs and confirm they land in the reject class rather than the nearest label. Finally, remove the tie-break rule and re-run: if scores do not move, the rule was decoration; if borderlines scatter, the taxonomy was carrying weight the label names never could.
 
+## Part 16 — Prompts for summarisation (2026-12-20)
+
+Summarisation fails quietly: the output reads well, so nobody checks what it dropped. A summary prompt therefore has to specify three things before style — the audience and decision it serves, the length budget, and the must-keep list: numbers, dates, names, negations, and conditions. "Summarise this" with none of those produces the average of the document, and the average is where the one sentence that mattered — the deadline moved, the fee is waived only if — gets smoothed away. Length is a coverage trade-off stated in the prompt, not discovered in the output: a three-bullet summary of a forty-page report is a selection, and the prompt must say what the selection is for.
+
+### Coverage, faithfulness, and the dropped sentence
+
+The failure modes split in two. Faithfulness failures add things: a reason the source never gave, a number rounded into a different number, a hedge ("may", "subject to") upgraded into a fact. Coverage failures drop things: the exception, the dissenting view, the action item with an owner. The prompt fights the first with the extraction discipline from Part 14 — every claim traceable to the source, no inference dressed as summary — and the second with an explicit structure: decisions, actions with owners, open questions, risks, each present or explicitly "none stated", so an absent section is visible rather than silent. Asking for the structure first and the prose second also gives code something to check: a summary whose actions section is empty while the source contains "will send by Friday" has failed a test a substring search can catch.
+
+Chunking long documents is where coverage dies at scale. Summarising chunks independently and then summarising the summaries compounds selection at every level, and a fact mentioned once in chunk nine competes with facts repeated in every chunk. The prompt for the merge step must know it is merging summaries, not source, and the must-keep list must be carried through every level unchanged — or the pipeline needs an extraction pass first (Part 14) so numbers and dates travel as data, not as prose hoping to survive compression.
+
+### The test for this part
+
+Take a document with a planted must-keep fact — one deadline, one negation, one named owner — buried mid-text, and confirm all three survive at the stated length. Feed a document where the honest summary of a section is "none stated" and confirm the section says so instead of inventing content. Compare two lengths of the same summary and confirm the shorter one drops detail, not conditions. Finally, remove the must-keep list and re-run: if nothing changes, the list was decoration; if the planted facts vanish, the prompt was carrying the coverage the model never would.
+
 ### What I will add next in this file
 
-- Part 16: prompts for summarisation — length, coverage, and what must never be dropped.
+- Part 17: prompts for rewriting — tone, register, and preserving meaning under transformation.
