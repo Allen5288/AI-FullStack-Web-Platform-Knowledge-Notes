@@ -1205,6 +1205,21 @@ Ranking and filtering split along the same seam as the other ports. Filters that
 
 Wire the in-memory adapter into the core and confirm search use cases run with no engine present. Write a record, search before indexing catches up, and confirm the behaviour matches the documented staleness rule rather than surprising the caller. Delete a record and confirm it leaves results within the stated window. Drop the index, rebuild from the primary store, and confirm the same queries return the same records. Finally, grep the core for engine query syntax and confirm there is none outside the port. If a rebuild is scary, the index became a database; if it is routine, search is a projection doing its one job.
 
+
+## Notifications as a port (2026-12-21)
+
+Every system eventually has to tell someone something: the booking is confirmed, the payment failed, the report is ready. The usual implementation scatters send calls through the core — an email here, an SMS there, a push notification wherever a feature needed one — and within a year the core knows three providers, two template formats, and nobody can answer "did the customer actually get told". Notifications are a port like the others in this file: the core declares "this person must be told this fact, with this urgency", and an adapter decides channel, template, provider, and proof of delivery.
+
+### The fact is the contract, the channel is the adapter
+
+The port's contract carries a notification intent, not a rendered message: recipient, event type, the data the template needs, urgency, and an idempotency key. Rendering belongs to the adapter because templates are channel-shaped — an email, an SMS, and a push notification about the same fact share data, not text — and because template wording changes for marketing and legal reasons that should never require a core deploy. Channel selection is also adapter policy: preferences, quiet hours, fallback from push to email when unacknowledged. What the core owns is the decision that the fact must be communicated and how much it matters; a password reset and a newsletter must not travel with the same priority, retry budget, or delivery proof.
+
+Delivery proof is the part teams skip and then need. "We called the provider" is not "the customer was told": providers accept, queue, bounce, and drop. The adapter records the outcome per notification — accepted, delivered, bounced, suppressed — against the idempotency key, so support can answer from data and the core can react to a hard bounce by flagging the address. Notifications also ride the background-work port from earlier in this file rather than sending inside the request: the request commits the fact and the intent together, and delivery happens after, retried under the stated policy, so a slow provider never holds a checkout hostage and a crashed request never sends a confirmation for an order that did not commit.
+
+### The test for this part
+
+Wire an in-memory adapter into the core and confirm each use case emits exactly the intents it should, with no template text or provider name in the core. Deliver the same intent twice and confirm the recipient is told once. Make the provider bounce and confirm the outcome is recorded against the key and visible to support, not buried in a log. Set quiet hours and confirm a low-urgency intent waits while a security intent does not. Finally, grep the core for provider SDKs and template strings and confirm there are none outside the port. If "did we tell them" needs a log search, notifications leaked; if it is a query, the port is doing its job.
+
 ### What I will add next in this file
 
-- Notifications as a port: channels, templates, and who owns delivery proof.
+- Identity as a port: who the caller is, verified at the edge, trusted in the core.
