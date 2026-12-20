@@ -695,6 +695,21 @@ Chunking long documents is where coverage dies at scale. Summarising chunks inde
 
 Take a document with a planted must-keep fact — one deadline, one negation, one named owner — buried mid-text, and confirm all three survive at the stated length. Feed a document where the honest summary of a section is "none stated" and confirm the section says so instead of inventing content. Compare two lengths of the same summary and confirm the shorter one drops detail, not conditions. Finally, remove the must-keep list and re-run: if nothing changes, the list was decoration; if the planted facts vanish, the prompt was carrying the coverage the model never would.
 
+
+## Part 17 — Prompts for rewriting (2026-12-21)
+
+Rewriting looks like the gentlest prompt task — same meaning, better words — and it is where meaning quietly changes hands. A rewrite that softens "we will refund you" into "we may be able to help with a refund" has not improved the sentence; it has changed a commitment into a possibility, and nobody flagged it because the new version reads better. The prompt therefore has to separate what may change from what must not: tone, register, length, and structure are negotiable; facts, numbers, names, negations, conditions, and commitments are not. That invariant list is the prompt, and everything else is style guidance.
+
+### Invariants first, style second
+
+The practical structure is a two-part instruction. First, the invariants, stated as a checklist the model must preserve exactly: every number and date, every named party, every obligation and who bears it, every condition and exception, and the direction of every negation. Second, the transformation: target audience, register, length budget, and what to do with jargon — define it, replace it, or keep it because the reader is a specialist. Ordering matters because models trade off under pressure; when length and fidelity conflict, the prompt must already have decided that fidelity wins and length is the budget that flexes, or the model will drop the exception clause to hit the word count.
+
+Verification is a diff, not a read-through. Numbers, dates, and names can be extracted from both versions in code and compared as sets — the extraction discipline from Part 14 applied to the rewrite itself. Commitments and conditions need a checklist pass, ideally a second prompt that only asks "list every obligation and condition in each version" and compares the lists, because a reader skimming for tone will miss the modal verb that changed. Register has its own failure mode: rewriting for a general audience that explains terms the source used precisely, turning a defined term into a paraphrase that no longer matches the contract, the policy, or the UI label it refers to.
+
+### The test for this part
+
+Take a source with a commitment, a condition, a negation, and a number, rewrite it at half length for a general audience, and confirm all four survive with the same bearer and the same force. Extract numbers, dates, and names from both versions and confirm the sets match exactly. Feed a source whose defined terms must stay verbatim and confirm they do, even where a plainer word exists. Finally, remove the invariant list and re-run: if nothing changes, the list was decoration; if commitments soften, the invariants were carrying the meaning the style pass would have spent.
+
 ### What I will add next in this file
 
-- Part 17: prompts for rewriting — tone, register, and preserving meaning under transformation.
+- Part 18: prompts for dialogue — multi-turn state, clarifying questions, and knowing when to stop asking.
