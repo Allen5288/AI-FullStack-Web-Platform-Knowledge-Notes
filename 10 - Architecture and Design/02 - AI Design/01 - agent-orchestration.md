@@ -1232,6 +1232,21 @@ Some actions have no compensation, only mitigation: an email read cannot be unre
 
 Run an agent task that mutates three records, force a failure after the second, and confirm rollback restores both to their prior values and reports the third as never attempted. Make one compensation fail and confirm the escalation names exactly that record, not a generic error. Attempt an irreversible tool without its approval gate and confirm the supervisor refuses before the call, not after. Finally, check the registry: any mutating tool with no compensation and no irreversible classification fails the test. If undo depends on someone remembering what the agent did, there is no rollback; if every action carries its compensation, failure is a procedure instead of an incident.
 
+
+## Part 22 — Agent identity: which principal an agent acts as (2026-12-21)
+
+Every earlier part assumed the supervisor knows who is acting. Identity is where that assumption gets expensive: an agent that runs with a shared service account's full permissions turns every prompt injection, every misread instruction, and every over-eager tool call into an action taken with the keys to everything. The design question is not whether agents need identity — they do — but which principal each agent acts as, with what scope, for how long, and how that is recorded so the trace from Part 20 can answer "on whose authority did that happen".
+
+### Delegated, scoped, and short-lived
+
+The sound default is delegation, not impersonation and not a god account. When a user asks the system to act, the agent receives a credential scoped to that user, that task, and the tools the registry from Part 17 says this agent type may use — narrower than the user's own access, because the agent needs the booking tool, not the billing settings. Scope is enforced by the tool layer checking the credential, not by the prompt asking nicely; a tool the credential does not cover refuses, the same way Part 21's irreversible tools refuse without their gate. Credentials expire with the run and its budget from Part 19, so a leaked or lingering token cannot act tomorrow on yesterday's authority.
+
+Sub-agents inherit by subdivision, like budgets: a parent cannot delegate scope it does not hold, and each child gets the subset its subtask needs, so the blast radius shrinks as work fans out instead of growing. Every tool call records the acting principal chain — user, supervisor, agent, sub-agent — in the trace, which is what makes Part 21 rollback and the Part 12 review answerable: not just what changed, but whose authority changed it, and whether that authority was ever granted for that action type. Standing agents that run on a schedule have no user to delegate from; they get their own named identity with the narrowest scope their job needs, owned by a team, reviewed like any service account — never a person's credentials borrowed because it was convenient.
+
+### The test for this part
+
+Run an agent task and confirm every tool call in the trace names the full principal chain and the scope it acted under. Ask the agent to use a tool outside its delegated scope and confirm the tool layer refuses before any effect, even when the prompt insists. Delegate to a sub-agent and confirm it cannot reach a tool the parent held back. Let the run end and confirm its credential no longer works. Finally, check the registry: any agent type with no stated identity model — delegated, standing, or refused — fails the test. If authority lives in the prompt, identity is a hope; if it lives in scoped credentials the tool layer checks, an agent can only ever act as someone, on purpose, on the record.
+
 ### What I will add next in this file
 
-- Part 22: agent identity — which principal an agent acts as, and how that is audited.
+- Part 23: agent handover to humans — context packages, and what the human needs to decide in one read.
