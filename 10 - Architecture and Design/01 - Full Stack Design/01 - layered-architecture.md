@@ -1220,6 +1220,21 @@ Delivery proof is the part teams skip and then need. "We called the provider" is
 
 Wire an in-memory adapter into the core and confirm each use case emits exactly the intents it should, with no template text or provider name in the core. Deliver the same intent twice and confirm the recipient is told once. Make the provider bounce and confirm the outcome is recorded against the key and visible to support, not buried in a log. Set quiet hours and confirm a low-urgency intent waits while a security intent does not. Finally, grep the core for provider SDKs and template strings and confirm there are none outside the port. If "did we tell them" needs a log search, notifications leaked; if it is a query, the port is doing its job.
 
+
+## Identity as a port (2026-12-22)
+
+Every use case in this file eventually asks the same question: who is calling, and may they do this? The usual implementation answers it everywhere — a token parsed in one controller, a session read in another, role strings compared inside business logic — until changing how identity is verified means hunting through the core. Identity is a port like the others here: verification happens at the edge, and the core receives a caller it can trust, stated in the core's own terms.
+
+### Verified at the edge, trusted in the core
+
+The port's contract is a caller value, not a credential: subject id, tenant, roles or capabilities, and how strongly they were authenticated, produced by an adapter that owns the mechanism — session cookie, bearer token, API key, mTLS, or a test double. The core never sees a token, never parses a header, and never knows which provider issued anything; it authorises against capabilities on the caller value, which keeps authorisation rules testable without minting real credentials. Authentication strength belongs in the contract because some actions demand more than a remembered session: changing payout details after a fresh login is a different caller from the same person on a week-old cookie, and the core should be able to say so without knowing what a cookie is.
+
+Failure modes are explicit. An absent or invalid credential is refused at the edge before any use case runs; a valid caller without the capability is refused by the core with a reason support can read. Service-to-service calls carry their own identity through the same port, named and scoped, never a borrowed user token — the audit trail from the notifications port only answers "who did this" if identity was never blurred. Impersonation for support is a first-class caller shape with both identities recorded, not a flag that quietly turns one person into another.
+
+### The test for this part
+
+Wire a test adapter that returns fixed callers and confirm every use case authorises correctly with no token, header, or provider present. Call with no credential and confirm refusal happens before the core runs; call with a valid caller missing the capability and confirm the core refuses with a readable reason. Require fresh authentication for one sensitive action and confirm a stale session is refused while a fresh one passes. Finally, grep the core for token parsing, header names, and provider SDKs and confirm there are none outside the port. If swapping the login provider touches business logic, identity leaked; if it is one adapter, the core only ever meets callers it can trust.
+
 ### What I will add next in this file
 
-- Identity as a port: who the caller is, verified at the edge, trusted in the core.
+- Time and scheduling as a port: clocks, deadlines, and timers the core can fake in tests.
