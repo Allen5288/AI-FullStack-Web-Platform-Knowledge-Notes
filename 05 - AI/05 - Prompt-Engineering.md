@@ -710,6 +710,21 @@ Verification is a diff, not a read-through. Numbers, dates, and names can be ext
 
 Take a source with a commitment, a condition, a negation, and a number, rewrite it at half length for a general audience, and confirm all four survive with the same bearer and the same force. Extract numbers, dates, and names from both versions and confirm the sets match exactly. Feed a source whose defined terms must stay verbatim and confirm they do, even where a plainer word exists. Finally, remove the invariant list and re-run: if nothing changes, the list was decoration; if commitments soften, the invariants were carrying the meaning the style pass would have spent.
 
+
+## Part 18 — Prompts for dialogue (2026-12-22)
+
+A dialogue prompt is not a single-turn prompt repeated. Each turn arrives with a history the model did not choose, facts established three messages ago, and a user who expects the conversation to remember what was already settled. The failures are conversational, not linguistic: asking again for information already given, contradicting an earlier answer, or clarifying endlessly instead of acting. The prompt therefore has to manage state explicitly — what is known, what is still missing, and what would change the next action — rather than hoping the transcript carries it.
+
+### State first, questions with a budget
+
+The practical structure is a running state summary the system maintains outside the model: facts confirmed, decisions made, open questions, and constraints stated by the user. Each turn, the prompt presents that state and asks for one of three moves — answer, act, or ask — with asking allowed only when the missing fact would change the action and cannot be safely defaulted. Clarifying questions get a budget and a ranking: ask the question that splits the remaining possibilities most, offer the likely options so the user can answer in a tap, and never ask two questions whose answers do not interact. When the user answers, the state updates before the next turn, so the same question cannot be asked twice — re-asking is a state bug, not a model quirk, and it is testable as one.
+
+Stopping is part of the design. A dialogue that has enough to act should act and show its assumptions, because a stated assumption the user can correct beats a fourth clarifying question. Contradiction handling belongs in the prompt too: when a new message conflicts with established state, surface the conflict and ask which stands, rather than silently overwriting — silently overwriting is how a booking ends up on the wrong day with both parties sure they agreed. Tone follows the state: brief when the task is nearly done, explicit about what is still needed when it is not.
+
+### The test for this part
+
+Run a scripted conversation where the user gives every needed fact across three turns and confirm the system never re-asks for any of them. Withhold one fact that changes the action and confirm exactly one clarifying question is asked, with options; withhold a fact that does not change the action and confirm the system acts and states its assumption. Contradict an earlier fact and confirm the conflict is surfaced, not overwritten. Finally, remove the state summary and replay the transcript: if nothing changes, the state was decoration; if questions repeat, the summary was carrying the conversation the transcript alone could not.
+
 ### What I will add next in this file
 
-- Part 18: prompts for dialogue — multi-turn state, clarifying questions, and knowing when to stop asking.
+- Part 19: prompts for planning — decomposing a goal into steps the user can approve before anything runs.
