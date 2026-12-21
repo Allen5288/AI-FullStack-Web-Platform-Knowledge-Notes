@@ -1247,6 +1247,21 @@ Sub-agents inherit by subdivision, like budgets: a parent cannot delegate scope 
 
 Run an agent task and confirm every tool call in the trace names the full principal chain and the scope it acted under. Ask the agent to use a tool outside its delegated scope and confirm the tool layer refuses before any effect, even when the prompt insists. Delegate to a sub-agent and confirm it cannot reach a tool the parent held back. Let the run end and confirm its credential no longer works. Finally, check the registry: any agent type with no stated identity model — delegated, standing, or refused — fails the test. If authority lives in the prompt, identity is a hope; if it lives in scoped credentials the tool layer checks, an agent can only ever act as someone, on purpose, on the record.
 
+
+## Part 23 — Agent handover to humans (2026-12-22)
+
+Every earlier part assumed the supervisor keeps control: routing, budgets, rollback, identity. Handover is the part where control leaves the system on purpose — the agent is stuck, the stakes exceed its authority from Part 22, or a human decision is simply the product. A bad handover dumps a transcript on a person and calls it escalation; a good one gives the human everything needed to decide in one read, and a clean way to hand control back.
+
+### The context package is the product
+
+The handover artefact is a context package, not a chat log. It states the goal in one line, what has been done and verified so far, what is blocked and why, the options the supervisor sees with their costs and risks, and the specific decision being asked — approve, choose, or take over. Evidence is linked, not pasted: the trace from Part 20, the records rollback from Part 21 would touch, the budget spent from Part 19. The human should never have to reconstruct the situation from raw turns, because reconstruction is where context quietly changes meaning and the decision gets made on a different problem than the agent had.
+
+Handover triggers are policy, not vibes: authority exceeded, irreversible action without its gate, repeated failure of the same step, confidence below a stated floor on a consequential choice, or the user asking for a person. While waiting, the agent's state is frozen and labelled — no background retries quietly changing the facts under the human's decision — and the credential from Part 22 is suspended, not left acting. Handback is equally explicit: the human's decision is recorded as an instruction with its scope, the state summary is refreshed to include it, and the supervisor resumes from the package rather than from memory of a conversation it was not part of.
+
+### The test for this part
+
+Force each trigger — authority, irreversibility, repeated failure, low confidence, user request — and confirm handover happens with a complete package each time, never a bare transcript. Read a package cold and confirm the decision can be made without opening the trace. While a handover waits, confirm no tool call executes and the run credential does not work. Record a human decision, hand back, and confirm the supervisor resumes from the refreshed state and does not re-ask what was decided. Finally, check the registry: any agent type with no stated handover triggers fails the test. If escalation means forwarding a transcript, the human inherits the confusion; if it means a decision package, the human inherits the decision.
+
 ### What I will add next in this file
 
-- Part 23: agent handover to humans — context packages, and what the human needs to decide in one read.
+- Part 24: agent decommissioning — retiring an agent type without orphaning its runs, memory, or credentials.
