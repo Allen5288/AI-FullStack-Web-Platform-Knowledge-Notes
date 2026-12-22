@@ -1262,6 +1262,20 @@ Handover triggers are policy, not vibes: authority exceeded, irreversible action
 
 Force each trigger — authority, irreversibility, repeated failure, low confidence, user request — and confirm handover happens with a complete package each time, never a bare transcript. Read a package cold and confirm the decision can be made without opening the trace. While a handover waits, confirm no tool call executes and the run credential does not work. Record a human decision, hand back, and confirm the supervisor resumes from the refreshed state and does not re-ask what was decided. Finally, check the registry: any agent type with no stated handover triggers fails the test. If escalation means forwarding a transcript, the human inherits the confusion; if it means a decision package, the human inherits the decision.
 
+## Part 24 — Agent decommissioning (2026-12-23)
+
+Every earlier part assumed the agent type continues: routed, budgeted, handed over, identified. Decommissioning is the part where it ends — a better model, a changed process, a risk nobody wants to carry — and ending badly orphans the things the agent accumulated: runs in flight, memory it wrote, credentials it holds, and users who built habits around it. Retiring an agent is a migration, not a deletion.
+
+### Drain, revoke, archive, announce
+
+The sequence has four moves. Drain: stop routing new work to the type, let in-flight runs finish or hand over under Part 23, and set a date after which nothing starts — a type that still accepts work is not being retired, it is being discussed. Revoke: the standing identity from Part 22 is disabled and its credentials expire on schedule, tool scopes are withdrawn, and scheduled or recurring runs it owned are transferred to a named successor or cancelled explicitly, never left firing under a dead owner. Archive: memory, traces, and decision records are kept under the retention policy that applied while it lived, readable for audit and for the successor's cold start, because deleting the record of what an agent did is how its mistakes become unexplainable. Announce: users and dependent systems get the replacement path and the date, in the product, not only in a changelog nobody reads.
+
+What must not happen is the quiet version: the prompt edited until the agent is something else, the type left routable with no owner, or memory wiped to save storage while support still fields questions about its decisions. Each agent type in the registry carries an owner and a retirement condition from the day it is created, so decommissioning executes a decision already made rather than starting an argument.
+
+### The test for this part
+
+Pick a type and run the sequence in a drill: confirm new work stops routing, in-flight runs finish or hand over, and no run starts after the drain date. Confirm its credential fails, its tool scopes are gone, and every recurring run it owned names a successor or a cancellation. Read an archived decision cold and confirm it still explains itself without the live agent. Finally, check the registry: any type with no owner or no retirement condition fails the test. If retiring an agent means hoping nothing still calls it, decommissioning is luck; if drain, revoke, archive, and announce are checkable, an agent can end as deliberately as it began.
+
 ### What I will add next in this file
 
-- Part 24: agent decommissioning — retiring an agent type without orphaning its runs, memory, or credentials.
+- Part 25: agent observability — what the supervisor must be able to see while a run is still alive.
