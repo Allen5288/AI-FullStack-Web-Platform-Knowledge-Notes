@@ -1235,6 +1235,20 @@ Failure modes are explicit. An absent or invalid credential is refused at the ed
 
 Wire a test adapter that returns fixed callers and confirm every use case authorises correctly with no token, header, or provider present. Call with no credential and confirm refusal happens before the core runs; call with a valid caller missing the capability and confirm the core refuses with a readable reason. Require fresh authentication for one sensitive action and confirm a stale session is refused while a fresh one passes. Finally, grep the core for token parsing, header names, and provider SDKs and confirm there are none outside the port. If swapping the login provider touches business logic, identity leaked; if it is one adapter, the core only ever meets callers it can trust.
 
+## Time and scheduling as a port (2026-12-23)
+
+Every use case in this file eventually asks what time it is, whether a deadline has passed, or when something should happen next. The usual implementation scatters those answers — a system clock read inside business logic, a timer buried in a service, a cron expression nobody can test — until "what happens at midnight on the last day of the month" can only be answered in production. Time is a port like the others here: the core asks, an adapter answers, and tests supply an answer they control.
+
+### The clock the core can fake
+
+The port offers three things. A clock: now, in the core's terms, with time zone handled at the edge so business rules compare instants and only presentation formats them. A deadline: work carries the instant by which it must finish, and the core checks remaining budget before starting expensive steps rather than discovering expiry halfway through. A scheduler: the core records intents — do this at that instant, expire this hold then — and an adapter owns firing them, with the same idempotency discipline as the notifications port, because a timer that fires twice after a restart must not charge twice. Retries and backoff read the same clock, so a test can advance time and watch the retry happen instead of sleeping through it.
+
+Failure modes are explicit. Clock skew between instances is bounded and stated, not assumed away; anything ordered by timestamp alone is suspect, and sequence numbers carry ordering where it matters. A missed schedule — the process was down at the appointed instant — fires late with its lateness visible, or is dropped by policy, but never silently pretends it ran on time. Daylight-saving and leap edges belong to the adapter's conversion, tested once there, not rediscovered in every use case.
+
+### The test for this part
+
+Wire a fake clock and confirm a hold expires, a deadline refuses late work, and a retry fires, all by advancing time in the test with no sleeping. Restart the scheduler adapter and confirm a due intent fires once, late and labelled late. Set two instances' clocks apart and confirm ordering still holds where sequence numbers carry it. Finally, grep the core for direct clock reads and timer APIs and confirm there are none outside the port. If testing time behaviour needs waiting, time leaked; if it needs a fake, the core only ever asks what time it is.
+
 ### What I will add next in this file
 
-- Time and scheduling as a port: clocks, deadlines, and timers the core can fake in tests.
+- Files and blobs as a port: uploads, downloads, and retention without storage details in the core.
