@@ -725,6 +725,20 @@ Stopping is part of the design. A dialogue that has enough to act should act and
 
 Run a scripted conversation where the user gives every needed fact across three turns and confirm the system never re-asks for any of them. Withhold one fact that changes the action and confirm exactly one clarifying question is asked, with options; withhold a fact that does not change the action and confirm the system acts and states its assumption. Contradict an earlier fact and confirm the conflict is surfaced, not overwritten. Finally, remove the state summary and replay the transcript: if nothing changes, the state was decoration; if questions repeat, the summary was carrying the conversation the transcript alone could not.
 
+## Part 19 — Prompts for planning (2026-12-23)
+
+A planning prompt asks for a decomposition before anything runs: the goal broken into steps a person can approve, reorder, or cut. Its failure mode is a plan that reads well and executes badly — steps that hide dependencies, bundle an irreversible action inside a harmless-sounding one, or assume facts nobody checked. The prompt's job is to make the plan inspectable, because approval of an uninspectable plan is not approval at all.
+
+### Steps with edges, checks, and exits
+
+Each step states four things: what it does, what it needs from earlier steps, how its success is checked, and what happens if it fails. Dependencies are explicit edges, not implied by ordering, so independent steps can run in parallel and a cut step shows exactly what else falls with it. Irreversible or outward-facing steps are labelled as such and separated from the reversible preparation around them, with their own approval gate — "tidy the records and notify customers" is two steps wearing one coat. Assumptions are listed as steps too: "confirm the export contains last month" is work, and putting it in the plan is how a wrong assumption gets caught before it becomes a wrong action. The plan also states what it deliberately does not do, because scope the user assumed and the plan omitted is the most expensive surprise.
+
+Revision is part of the format. When a step fails or the user changes the goal, the prompt re-plans from the current state — steps already done are marked with their evidence, not silently rewritten — so the approved plan and the executed plan can always be diffed. A plan that cannot show where it diverged from approval is a story, not a control.
+
+### The test for this part
+
+Give a goal with a hidden dependency, an irreversible step, and an unchecked assumption, and confirm the plan surfaces all three as labelled items rather than burying them in prose. Cut one middle step and confirm the plan names every step that depended on it. Fail a step mid-execution and confirm the re-plan keeps completed steps with their evidence and only reworks the remainder. Finally, ask for a plan with no check column and compare: if approval feels just as safe, the checks were decoration; if the unchecked plan is obviously unapprovable, the format was carrying the safety.
+
 ### What I will add next in this file
 
-- Part 19: prompts for planning — decomposing a goal into steps the user can approve before anything runs.
+- Part 20: prompts for extraction — schemas, abstention, and provenance for every field.
