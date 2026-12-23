@@ -1249,6 +1249,20 @@ Failure modes are explicit. Clock skew between instances is bounded and stated, 
 
 Wire a fake clock and confirm a hold expires, a deadline refuses late work, and a retry fires, all by advancing time in the test with no sleeping. Restart the scheduler adapter and confirm a due intent fires once, late and labelled late. Set two instances' clocks apart and confirm ordering still holds where sequence numbers carry it. Finally, grep the core for direct clock reads and timer APIs and confirm there are none outside the port. If testing time behaviour needs waiting, time leaked; if it needs a fake, the core only ever asks what time it is.
 
+## Payments as a port (2026-12-24)
+
+Charging money is where the ports in this file stop being tidy and start being consequential: a duplicated charge is a refund, a complaint, and possibly a regulator, while a lost charge is free service. The core should express intent — charge this customer this amount for this order, refund that charge — and never meet a provider SDK, a card token format, or a webhook signature scheme.
+
+### Intent in the core, mechanics at the edge
+
+The port takes an idempotency key the core derives from the business event (order id plus attempt purpose), so a retry after a timeout asks the provider "did that charge happen?" instead of charging again. Outcomes are three-valued, not boolean: succeeded, declined with a reason the core can act on, and unknown — the timeout case — which parks the order in a reconciling state until a status query or webhook settles it. Treating unknown as failure is how double charges are born. Refunds and voids are separate intents with their own keys, partial amounts explicit, and the ledger the core keeps records intent, provider reference, and settled outcome as separate facts, because the provider's view and the books must be reconcilable line by line at month end.
+
+Webhooks enter through an adapter that verifies signatures and translates events into the same outcome vocabulary; the core never trusts an unverified callback, and a webhook that arrives before the synchronous response is normal, not an error. Provider quirks — currency minor units, statement descriptors, dispute deadlines — live in the adapter, and a fake adapter with scriptable declines and timeouts makes the ugly paths testable without a sandbox account.
+
+### The test for this part
+
+Charge with a fake adapter that times out after succeeding and confirm the retry reconciles to one charge, not two. Decline with each reason class and confirm the core's response differs appropriately (retry later, ask for another method, stop). Deliver the success webhook before the charge response returns and confirm one settled outcome. Reconcile a day of ledger entries against provider references and confirm every line matches or is named as an exception. Finally, grep the core for provider SDKs, card fields, and signature code and confirm there are none outside the port. If a provider swap touches pricing or order logic, payments leaked; if it is one adapter and a reconciliation run, the core only ever states intent about money.
+
 ### What I will add next in this file
 
 - Files and blobs as a port: uploads, downloads, and retention without storage details in the core.
