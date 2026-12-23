@@ -739,6 +739,20 @@ Revision is part of the format. When a step fails or the user changes the goal, 
 
 Give a goal with a hidden dependency, an irreversible step, and an unchecked assumption, and confirm the plan surfaces all three as labelled items rather than burying them in prose. Cut one middle step and confirm the plan names every step that depended on it. Fail a step mid-execution and confirm the re-plan keeps completed steps with their evidence and only reworks the remainder. Finally, ask for a plan with no check column and compare: if approval feels just as safe, the checks were decoration; if the unchecked plan is obviously unapprovable, the format was carrying the safety.
 
+## Part 20 — Prompts for extraction: schemas, abstention, and provenance (2026-12-24)
+
+Part 14 covered asking for fields; this part covers trusting the answer. An extraction prompt that returns plausible values is only half a system — the other half decides, field by field, whether a value is accepted, flagged, or rejected, and can show where every accepted value came from. Without that, extraction errors enter downstream records wearing the uniform of data.
+
+### Every field carries its evidence
+
+The schema asks for three things per field: the value, a verbatim quote from the source that supports it, and an explicit abstention when the source does not state it. Provenance is checked mechanically, not trusted: the quote must appear in the source text, and simple normalisation (dates, amounts, identifiers) must reconcile value and quote, or the field is flagged for review rather than stored. Abstention is a first-class answer with its own rate tracked per field, because a rising abstention rate usually means the source documents changed shape, while a falling one with rising errors means the prompt started guessing. Confidence scores the model reports about itself are not used as gates; the checks that gate are the ones code can verify — quote present, format valid, cross-field rules holding (end after start, total equals the sum of lines).
+
+Review queues are sized by those checks, not by volume: clean extractions flow through, flagged ones arrive with the quote and the failed check side by side so a person decides in seconds. Corrections feed the golden set from Part 3, so each reviewed mistake becomes a regression test instead of a one-off fix.
+
+### The test for this part
+
+Feed documents where a field is absent, stated ambiguously, and stated twice with different values, and confirm abstention, flagging, and conflict-surfacing respectively — never a silent pick. Corrupt one quote so it no longer appears in the source and confirm the field is rejected even though the value looks right. Track abstention and flag rates per field over a week of samples and confirm both are reported, not just accuracy. Finally, remove the quote requirement and compare error rates on the golden set: if nothing changes, provenance was decoration; if undetectable errors appear, the quote was the control.
+
 ### What I will add next in this file
 
-- Part 20: prompts for extraction — schemas, abstention, and provenance for every field.
+- Part 21: prompts for tool use — naming, argument discipline, and refusing the wrong tool.
