@@ -1276,6 +1276,20 @@ What must not happen is the quiet version: the prompt edited until the agent is 
 
 Pick a type and run the sequence in a drill: confirm new work stops routing, in-flight runs finish or hand over, and no run starts after the drain date. Confirm its credential fails, its tool scopes are gone, and every recurring run it owned names a successor or a cancellation. Read an archived decision cold and confirm it still explains itself without the live agent. Finally, check the registry: any type with no owner or no retirement condition fails the test. If retiring an agent means hoping nothing still calls it, decommissioning is luck; if drain, revoke, archive, and announce are checkable, an agent can end as deliberately as it began.
 
+## Part 25 — Agent failure drills (2026-12-24)
+
+Earlier parts designed for failure on paper: budgets, rollback, handover, decommissioning. A drill is where those designs meet a clock and an audience. Systems that have never practised an agent failing discover, during the real failure, which runbook steps were fiction — the credential that cannot be revoked quickly, the queue nobody can pause, the dashboard that shows cost but not which runs are spending it.
+
+### Break it on purpose, on a schedule
+
+Each drill picks one failure and injects it in a bounded way: a tool that starts timing out, a model endpoint returning malformed output, a runaway loop burning budget, a poisoned memory entry steering answers, a supervisor routing to a retired type. The drill has a stated blast radius, a named person who can stop it, and success criteria written before it starts — detection time, containment action, user-visible behaviour, and the evidence trail left behind. What is being tested is mostly the humans and the controls around the agent: does the budget alarm fire and reach someone, does pausing routing actually pause, does handover produce a package a person can act on at 2 a.m.?
+
+Findings become work with owners and dates, and the same drill repeats after fixes; a drill whose findings are still open at the next drill is reported as such, not quietly rescheduled. Drills rotate through the failure catalogue so each control from earlier parts is exercised at least as often as it changes.
+
+### The test for this part
+
+Run one drill end to end — inject a tool timeout storm — and confirm detection, containment, and user-visible degradation all happen inside the stated criteria, with the trace showing who did what. Confirm the stop control works mid-drill. Check the findings list from the previous drill and confirm each item is closed or explicitly carried. Finally, ask when each control (budget alarm, routing pause, credential revoke, memory quarantine) was last exercised and treat "never" as a failing answer. If failure handling has only been read, it is a hypothesis; if it has been drilled, it is a capability.
+
 ### What I will add next in this file
 
-- Part 25: agent observability — what the supervisor must be able to see while a run is still alive.
+- Part 26: agent cost accounting — attributing spend to runs, users, and outcomes.
