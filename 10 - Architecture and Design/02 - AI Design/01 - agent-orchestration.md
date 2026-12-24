@@ -1290,6 +1290,20 @@ Findings become work with owners and dates, and the same drill repeats after fix
 
 Run one drill end to end — inject a tool timeout storm — and confirm detection, containment, and user-visible degradation all happen inside the stated criteria, with the trace showing who did what. Confirm the stop control works mid-drill. Check the findings list from the previous drill and confirm each item is closed or explicitly carried. Finally, ask when each control (budget alarm, routing pause, credential revoke, memory quarantine) was last exercised and treat "never" as a failing answer. If failure handling has only been read, it is a hypothesis; if it has been drilled, it is a capability.
 
+## Part 26 — Agent cost accounting: attributing spend to runs, users, and outcomes (2026-12-25)
+
+Part 19 set budgets; accounting is how a budget becomes a fact instead of a hope. A monthly provider bill says what was spent and nothing about whether it was worth it. Cost accounting attributes every unit of spend — model tokens, tool calls, retries, human review minutes — to the run, the user or tenant, and the outcome it produced, so decisions about routing, prompts, and pricing rest on evidence.
+
+### Every run carries its own ledger
+
+Each run records cost as it goes, not reconstructed later: model and token counts per call, tool charges, retry counts with their reasons, and wall-clock time, all stamped with the agent type and version from Part 22. Attribution rolls up three ways. By run, to find the expensive tail — the mean run is rarely the problem; the p95 run with four retries is. By user or tenant, to enforce fair-use limits and to price honestly. By outcome, the only roll-up that answers the real question: cost per resolved ticket, per accepted draft, per completed booking — including the runs that failed or handed over to a human, because excluding failures makes every agent look cheap. Human review time is a line item, not a free good; an agent that saves model spend by creating review work has moved cost, not removed it.
+
+The ledger feeds the earlier parts: budgets alarm on attributed spend, routing in Part 8 compares cost per outcome between agent types, and decommissioning in Part 24 can show what retiring a type actually saves. Estimates are labelled estimates until the provider bill reconciles them, and the reconciliation difference is reported, not absorbed silently.
+
+### The test for this part
+
+Pick a day and reconcile: attributed spend plus the named unattributed remainder equals the provider bill. Find the ten most expensive runs and confirm each explains itself — retries, tool calls, or a genuinely hard task. Compute cost per successful outcome including failed and handed-over runs, and compare it with the naive figure that excludes them. Finally, ask what one tenant spent this week and confirm the answer comes from the ledger, not a guess. If cost questions need the provider console and a spreadsheet, accounting is archaeology; if every run carries its ledger, spend is a managed quantity.
+
 ### What I will add next in this file
 
-- Part 26: agent cost accounting — attributing spend to runs, users, and outcomes.
+- Part 27: agent latency — where run time actually goes, and what to cut first.
