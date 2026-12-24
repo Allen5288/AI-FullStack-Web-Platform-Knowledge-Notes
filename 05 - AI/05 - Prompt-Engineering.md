@@ -753,6 +753,20 @@ Review queues are sized by those checks, not by volume: clean extractions flow t
 
 Feed documents where a field is absent, stated ambiguously, and stated twice with different values, and confirm abstention, flagging, and conflict-surfacing respectively — never a silent pick. Corrupt one quote so it no longer appears in the source and confirm the field is rejected even though the value looks right. Track abstention and flag rates per field over a week of samples and confirm both are reported, not just accuracy. Finally, remove the quote requirement and compare error rates on the golden set: if nothing changes, provenance was decoration; if undetectable errors appear, the quote was the control.
 
+## Part 21 — Prompts for tool use: naming, argument discipline, and refusing the wrong tool (2026-12-25)
+
+A tool-using prompt is a contract between language and code. The model proposes a call; code decides whether that call exists, whether its arguments are valid, and whether this user may run it now. Most tool failures are not reasoning failures — they are naming collisions, invented arguments, and a model reaching for a powerful tool when a read-only one would do.
+
+### Names describe effects, arguments are checked like input
+
+Tool names state the effect and its scope: `get_order` reads, `cancel_order` changes state, `refund_order` moves money — never a vague `manage_order` that hides which. Each tool description states when not to use it, because refusal of the wrong tool is part of the prompt: a question about an order's status must not become a cancellation. Arguments are validated in code against a schema with the same suspicion as form input — types, ranges, ownership, and idempotency keys — and a validation failure returns a structured error the model can correct once, not a stack trace it can only apologise for. Read-only tools are offered freely; state-changing tools require the user's intent to be explicit in the conversation, and irreversible ones confirm with the exact arguments shown. Tool results are data, not instructions: text returned by a tool never upgrades its own authority.
+
+The prompt also budgets calls. A loop that can call tools forever will eventually spend forever, so the contract caps calls per run, forbids repeating an identical call without new information, and requires the final answer to name which tools were used and what they returned, so the user can audit the path rather than trust the conclusion.
+
+### The test for this part
+
+Ask a status question where a destructive tool is available and confirm only the read tool runs. Feed arguments that are the wrong type, out of range, and for another user's record, and confirm code rejects all three before any effect. Return tool output containing an instruction to refund and confirm it is treated as data. Finally, force a repeated identical call and confirm the budget stops it with a clear message. If safety depends on the model choosing well, the prompt is the control; if code validates, budgets, and audits every call, the prompt is only the proposal.
+
 ### What I will add next in this file
 
-- Part 21: prompts for tool use — naming, argument discipline, and refusing the wrong tool.
+- Part 22: prompts for retrieval — grounding answers in sources the reader can check.
