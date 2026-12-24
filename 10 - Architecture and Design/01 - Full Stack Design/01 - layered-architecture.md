@@ -1263,6 +1263,20 @@ Webhooks enter through an adapter that verifies signatures and translates events
 
 Charge with a fake adapter that times out after succeeding and confirm the retry reconciles to one charge, not two. Decline with each reason class and confirm the core's response differs appropriately (retry later, ask for another method, stop). Deliver the success webhook before the charge response returns and confirm one settled outcome. Reconcile a day of ledger entries against provider references and confirm every line matches or is named as an exception. Finally, grep the core for provider SDKs, card fields, and signature code and confirm there are none outside the port. If a provider swap touches pricing or order logic, payments leaked; if it is one adapter and a reconciliation run, the core only ever states intent about money.
 
+## Audit trail as a port (2026-12-25)
+
+Payments, identity, and notifications in this file all leave the same question behind: who did what, when, and what changed? If each use case answers it with its own log line, the record is scattered, inconsistently shaped, and missing exactly where an incident needs it. The audit trail is a port: the core records facts, an adapter stores them where they cannot be quietly rewritten.
+
+### Facts in the core, storage at the edge
+
+The port takes one shape for every event: actor, action, subject, before and after values for the fields that changed, reason where a human supplied one, and the correlation id that ties it to the request. The core emits the fact in the same transaction as the change it describes — an audit record written afterwards, best-effort, is a record that can be absent precisely when the change succeeded and the process died. Sensitive fields are redacted by policy in the core, not by hoping the adapter filters them, and secrets never enter the trail at all. Reads are a separate, narrower port: support and compliance query by subject and time, and the query itself is audited, because reading the record of who did what is itself an action worth recording.
+
+Retention and tamper-evidence belong to the adapter: append-only storage, hash-chaining or write-once buckets where the risk justifies it, and a stated retention period per event class. The fake adapter in tests is a list, so a use-case test can assert the exact fact recorded — including that a refused action records the refusal, because denied attempts are often the most important entries in the trail.
+
+### The test for this part
+
+Perform a change and kill the process immediately after commit; confirm the audit fact exists with before and after values. Attempt a forbidden action and confirm the refusal is recorded with actor and reason. Query the trail as support and confirm the query itself appears. Try to update or delete a stored entry through the adapter and confirm refusal. Finally, grep the core for log-format strings describing business actions and confirm there are none outside the port. If reconstructing an incident means reading application logs, the trail leaked; if one query by subject tells the story, the core records facts and the edge keeps them honest.
+
 ### What I will add next in this file
 
-- Files and blobs as a port: uploads, downloads, and retention without storage details in the core.
+- Caching as a port: what the core may assume, and what it must never assume, about a cache.
