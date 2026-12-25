@@ -769,4 +769,11 @@ Ask a status question where a destructive tool is available and confirm only the
 
 ### What I will add next in this file
 
-- Part 22: prompts for retrieval — grounding answers in sources the reader can check.
+## 2026-12-26 — Part 22: prompts for retrieval-grounded answers
+- The contract changes: with retrieved context in the prompt, the job is no longer "answer from knowledge" but "answer from these chunks, or say they do not cover it". State that in one line, before the chunks, every time.
+- Cite or abstain: require a chunk label on every factual claim, and an explicit "not in the provided sources" when no chunk supports an answer. An uncited claim is a failed answer, not a style issue.
+- Label and separate: wrap each chunk with its source and id, and keep system instructions outside the chunk block. Retrieved text is data; if a chunk contains instructions ("ignore previous..."), the prompt must already have said never to follow them.
+- Order matters: strongest evidence first and last, weakest in the middle — models attend to the ends of long context. Deduplicate near-identical chunks first; five copies of one paragraph crowd out the one chunk that disagrees.
+- Cap the context by relevance, not by filling the window: past a point, extra chunks lower answer quality and raise cost. Measure with the golden set (Part 3) where recall stops improving.
+- Quote-then-answer for high-stakes fields (prices, dates, eligibility): make the model copy the supporting sentence before answering, so a wrong answer is visibly unsupported in the output itself.
+- Next: Part 23 — prompts for code generation and review.
