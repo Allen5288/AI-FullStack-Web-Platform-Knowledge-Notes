@@ -1279,4 +1279,11 @@ Perform a change and kill the process immediately after commit; confirm the audi
 
 ### What I will add next in this file
 
-- Caching as a port: what the core may assume, and what it must never assume, about a cache.
+## 2026-12-26 — Caching as a port
+- A cache is an adapter, not a sprinkle: define a `CachePort` (`get`, `put` with TTL, `invalidate` by key or tag) and let the use case own the policy — what may be stale, for how long, and what event invalidates it.
+- Freshness is a domain decision: a price list can be five minutes stale, a seat count cannot. If the tolerance is not written next to the use case, the TTL someone picked in the adapter becomes accidental product behaviour.
+- Invalidation beats expiry where correctness matters: writes invalidate the keys they change (tag by aggregate id); TTL is only the safety net for the invalidations you forgot.
+- Stampede protection belongs in the adapter contract: on a cold key, one caller recomputes while others wait briefly or serve stale (stale-while-revalidate). Without it, cache expiry becomes a self-inflicted load spike.
+- Negative caching is a policy too: caching "not found" speeds up scans but delays newly created records appearing — set a much shorter TTL and say why.
+- Contract tests, same as every port: expiry honoured, invalidate removes, tags clear together, and the no-cache adapter passes the same suite so local dev and tests run the real policy code.
+- Next: feature flags as a port.
