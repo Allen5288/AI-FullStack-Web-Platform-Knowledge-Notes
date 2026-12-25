@@ -1306,4 +1306,11 @@ Pick a day and reconcile: attributed spend plus the named unattributed remainder
 
 ### What I will add next in this file
 
-- Part 27: agent latency — where run time actually goes, and what to cut first.
+## 2026-12-26 — Part 27: agent latency budgets
+- End-to-end latency hides the culprit: record p50/p95 per step (model call, each tool, retrieval, queueing) the same way Part 26 accounts cost per step. Optimising the wrong step is the common failure.
+- Set a budget before building: e.g. first visible output in 2s, full answer in 15s for an interactive agent. The budget decides architecture — steps that cannot fit must parallelise, stream, or leave the critical path.
+- Parallelise independent tool calls: reads that do not depend on each other should fan out in one step. Serial tool chains are usually habit, not dependency.
+- Stream progress, not just tokens: "checking stock", "reading the policy" — a status line inside the budget beats a faster silent wait, and it makes slow steps visible to the user and to logs.
+- Route by step size: classification, extraction and routing steps rarely need the largest model; a small fast model there buys seconds for the one step that does need depth.
+- Cache at step level: retrieval and tool results with a short TTL (see caching as a port) cut repeat latency inside one run and across retries.
+- Next: Part 28 — agent concurrency and fairness between tenants.
