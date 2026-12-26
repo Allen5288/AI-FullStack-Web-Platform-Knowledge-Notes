@@ -776,4 +776,11 @@ Ask a status question where a destructive tool is available and confirm only the
 - Order matters: strongest evidence first and last, weakest in the middle — models attend to the ends of long context. Deduplicate near-identical chunks first; five copies of one paragraph crowd out the one chunk that disagrees.
 - Cap the context by relevance, not by filling the window: past a point, extra chunks lower answer quality and raise cost. Measure with the golden set (Part 3) where recall stops improving.
 - Quote-then-answer for high-stakes fields (prices, dates, eligibility): make the model copy the supporting sentence before answering, so a wrong answer is visibly unsupported in the output itself.
-- Next: Part 23 — prompts for code generation and review.
+## 2026-12-27 — Part 23: prompts for code generation and review
+- State the contract first: language and version, runtime, framework, dependencies allowed (or "standard library only"), and the style rules that matter. Most bad generations are good code for a different stack.
+- Give the neighbourhood, not just the task: the file being changed, the interfaces it must keep, and one example of how similar code looks in this repo. A model matching local patterns beats a model inventing its own.
+- Say what must not change: public signatures, error shapes, data formats. "Do not change the API" in the prompt is cheaper than discovering the break in review.
+- Ask for the tests with the change, and run them: generated tests that pass against generated code prove consistency, not correctness — so also state the edge cases yourself (empty, duplicate, boundary, failure) and check they are covered.
+- Small diffs, one concern: a prompt that asks for a feature, a refactor and a rename produces a diff nobody can review properly. Split the asks the way you would split commits.
+- Review against a checklist, not a feeling: does it handle the error path, validate input at the boundary, avoid new dependencies, and match the naming around it? Generated code is most dangerous where it looks most fluent.
+- Next: Part 24 — prompts for data extraction and classification.
