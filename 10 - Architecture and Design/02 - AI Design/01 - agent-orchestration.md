@@ -1313,4 +1313,11 @@ Pick a day and reconcile: attributed spend plus the named unattributed remainder
 - Stream progress, not just tokens: "checking stock", "reading the policy" — a status line inside the budget beats a faster silent wait, and it makes slow steps visible to the user and to logs.
 - Route by step size: classification, extraction and routing steps rarely need the largest model; a small fast model there buys seconds for the one step that does need depth.
 - Cache at step level: retrieval and tool results with a short TTL (see caching as a port) cut repeat latency inside one run and across retries.
-- Next: Part 28 — agent concurrency and fairness between tenants.
+## 2026-12-27 — Part 28: agent concurrency and fairness between tenants
+- One global queue is a fairness bug: a tenant submitting 500 background runs will sit in front of another tenant's single interactive request. Queue per tenant (or per priority class) and schedule across queues, not within one FIFO.
+- Cap concurrency per tenant, not just globally: a global worker limit protects the system, a per-tenant limit protects the other tenants. Both numbers belong in the design, with the per-tenant cap tied to the plan.
+- Interactive and batch work are different classes: separate pools or strict priority for interactive runs, because their latency budgets (Part 27) differ by orders of magnitude. Batch throughput must never be bought with interactive latency.
+- Backpressure beats silent queueing: when a tenant is at their cap, reject or defer with a clear signal (429-style, with retry guidance) instead of accepting work that will finish too late to matter.
+- Cost fairness follows concurrency fairness: per-tenant token/cost budgets (Part 26 accounting, enforced) stop one tenant's runaway loop from spending the shared provider quota and rate-limiting everyone.
+- Fairness needs visibility: queue wait and run time per tenant on the dashboard, so "the agent is slow today" can be answered with which tenant, which class, and which limit was hit.
+- Next: Part 29 — agent versioning and rolling out a new agent safely.
