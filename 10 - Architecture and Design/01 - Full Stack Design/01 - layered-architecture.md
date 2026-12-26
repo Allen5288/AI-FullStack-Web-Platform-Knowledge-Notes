@@ -1286,4 +1286,12 @@ Perform a change and kill the process immediately after commit; confirm the audi
 - Stampede protection belongs in the adapter contract: on a cold key, one caller recomputes while others wait briefly or serve stale (stale-while-revalidate). Without it, cache expiry becomes a self-inflicted load spike.
 - Negative caching is a policy too: caching "not found" speeds up scans but delays newly created records appearing — set a much shorter TTL and say why.
 - Contract tests, same as every port: expiry honoured, invalidate removes, tags clear together, and the no-cache adapter passes the same suite so local dev and tests run the real policy code.
-- Next: feature flags as a port.
+## 2026-12-27 — Feature flags as a port
+- A flag check is a port call, not a vendor call: define `FlagPort` (`isEnabled(flag, context)`, `variant(flag, context)`) and let use cases depend on that. Env vars, a config file, or a flag service become interchangeable adapters.
+- Context is explicit: pass user id, tenant and plan in the context object rather than reading globals inside the adapter. The same flag can be on for staff, off for free tenants, and at 10% for everyone else — that decision needs the context to be visible at the call site.
+- Rollout must be deterministic: hash flag name + user id into a bucket, so the same user always lands the same way. Random-per-request rollout makes bugs irreproducible and support conversations impossible.
+- Default to the safe side: if the flag service is unreachable, the adapter returns the flag's declared default (usually off for new behaviour, on for a kill switch protecting an old path). Decide per flag, in code, not in the vendor console.
+- Kill switches are flags with a different job: they exist to turn a feature off in production in seconds, so they must be evaluated fresh (short cache, no build-time baking) and tested like a fire drill.
+- Flags are debt with a due date: every flag gets an owner and a removal condition when created, and the codebase keeps a list. A flag older than its rollout is a branch nobody tests both sides of.
+- Contract tests, same as every port: deterministic bucketing, context targeting, default on adapter failure, and the static adapter (fixed values) passing the same suite so tests never call a flag service.
+- Next: notifications as a port (email/SMS/push behind one interface).
