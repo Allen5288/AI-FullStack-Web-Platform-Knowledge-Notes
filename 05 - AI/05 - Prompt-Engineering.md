@@ -783,4 +783,12 @@ Ask a status question where a destructive tool is available and confirm only the
 - Ask for the tests with the change, and run them: generated tests that pass against generated code prove consistency, not correctness — so also state the edge cases yourself (empty, duplicate, boundary, failure) and check they are covered.
 - Small diffs, one concern: a prompt that asks for a feature, a refactor and a rename produces a diff nobody can review properly. Split the asks the way you would split commits.
 - Review against a checklist, not a feeling: does it handle the error path, validate input at the boundary, avoid new dependencies, and match the naming around it? Generated code is most dangerous where it looks most fluent.
-- Next: Part 24 — prompts for data extraction and classification.
+## 2026-12-28 — Part 24: prompts for data extraction and classification
+- Schema first, prose never: define the output fields, types and allowed values (enums for classification labels) before writing the instruction. If the consumer parses it, the prompt must promise a shape, and the code must validate that shape and reject, not repair, bad output.
+- Every field needs an abstention value: `null` / "not_present" with an explicit instruction to use it rather than guess. An extractor that always answers is a hallucination generator with good formatting.
+- Ask for provenance with the value: the exact source snippet each field came from. It costs tokens and buys auditability — a human (or a string-match check) can verify the value exists in the source before anything acts on it.
+- Classification labels need definitions, not just names: one line per label with a boundary example ("billing = charges and refunds; account access problems are support, even when money is mentioned"). Most label confusion is definition overlap, not model weakness.
+- Few-shot examples should cover the awkward cases: the missing field, the ambiguous label, the value in an unexpected format. Easy examples teach format; hard examples teach judgement.
+- Measure per field, not per document: accuracy on a labelled set, split by field and label, with abstentions counted separately from errors. A 95% document score can hide one field at 60% that happens to be the one that moves money.
+- Route by confidence and stakes: low-confidence or high-stakes extractions go to a human queue with the provenance snippet attached, so review takes seconds. Automation rate is a dial you turn per field as the measurements earn it.
+- Next: Part 25 — prompts for summarisation that keep the important parts.
