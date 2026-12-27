@@ -1320,4 +1320,11 @@ Pick a day and reconcile: attributed spend plus the named unattributed remainder
 - Backpressure beats silent queueing: when a tenant is at their cap, reject or defer with a clear signal (429-style, with retry guidance) instead of accepting work that will finish too late to matter.
 - Cost fairness follows concurrency fairness: per-tenant token/cost budgets (Part 26 accounting, enforced) stop one tenant's runaway loop from spending the shared provider quota and rate-limiting everyone.
 - Fairness needs visibility: queue wait and run time per tenant on the dashboard, so "the agent is slow today" can be answered with which tenant, which class, and which limit was hit.
-- Next: Part 29 — agent versioning and rolling out a new agent safely.
+## 2026-12-28 — Part 29: agent versioning and rolling out a new agent safely
+- Version the bundle, not the parts: prompt, tool definitions, model id, sampling settings and memory policy change behaviour together, so they ship under one agent version. Changing any one of them is a new version, even if no code changed.
+- Pin the version per run and record it on the trace: a run that starts on v12 finishes on v12, and every stored result names its version. Without that, evaluation comparisons and incident reviews are guesswork.
+- Shadow mode before canary: run the new version on live inputs without showing its output, and score it against the current version on the same cases. Shadow catches behaviour regressions with zero user exposure; it costs double inference on the sampled traffic, so sample deliberately.
+- Canary by tenant, not by request: the fairness machinery from Part 28 makes tenant-level rollout natural, and a tenant seeing consistent behaviour is easier to support than one flipping per request. Expand only while the guardrail metrics (success, cost per run, latency) hold.
+- Rollback is a config change, not a deploy: pointing traffic back to the previous pinned version must take minutes and must not require rebuilding anything. If rollback needs a release, it will not happen under incident pressure.
+- Old versions retire on a schedule: keep the previous version runnable until the canary completes and stored runs referencing it age out, then delete it deliberately. A version nobody can run but everybody references is an audit problem.
+- Next: Part 30 — agent handover to a human, and back.
