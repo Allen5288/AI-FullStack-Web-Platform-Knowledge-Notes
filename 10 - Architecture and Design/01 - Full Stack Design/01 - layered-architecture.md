@@ -1294,4 +1294,12 @@ Perform a change and kill the process immediately after commit; confirm the audi
 - Kill switches are flags with a different job: they exist to turn a feature off in production in seconds, so they must be evaluated fresh (short cache, no build-time baking) and tested like a fire drill.
 - Flags are debt with a due date: every flag gets an owner and a removal condition when created, and the codebase keeps a list. A flag older than its rollout is a branch nobody tests both sides of.
 - Contract tests, same as every port: deterministic bucketing, context targeting, default on adapter failure, and the static adapter (fixed values) passing the same suite so tests never call a flag service.
-- Next: notifications as a port (email/SMS/push behind one interface).
+## 2026-12-28 — Notifications as a port
+- The domain sends intent, not messages: `notify(userId, template, data, dedupeKey)` says what happened; the adapter decides channel, wording and provider. Use cases never import an email or SMS SDK.
+- Templates are versioned artefacts, owned with the code: subject, body and required data fields checked at build time, so a missing placeholder fails in CI instead of in a customer's inbox.
+- Preferences and quiet hours are policy, evaluated in one place: channel opt-ins, marketing vs transactional, and local-time windows. A booking confirmation and a promotion are different classes with different rules — the port carries the class explicitly.
+- Send-once needs a dedupe key: retries, duplicate events and redeploys must not re-send. The adapter records (dedupeKey, channel) before sending, the same idempotency discipline as the payments port.
+- Delivery is asynchronous and fallible: queue the intent, send with bounded retries, and record the outcome (sent, bounced, suppressed) as a receipt the domain can query. The use case that triggered it must not fail because an SMS provider is down.
+- Channel fallback is a policy decision: "email, and SMS if unread in 2 hours" belongs in the notification service, stated once, not re-implemented per feature with timers.
+- Contract tests, same as every port: preference suppression, dedupe on retry, quiet-hours deferral, and a recording fake adapter so use-case tests assert intent without sending anything.
+- Next: search as a port (indexing and querying behind one interface).
