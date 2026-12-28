@@ -1327,4 +1327,12 @@ Pick a day and reconcile: attributed spend plus the named unattributed remainder
 - Canary by tenant, not by request: the fairness machinery from Part 28 makes tenant-level rollout natural, and a tenant seeing consistent behaviour is easier to support than one flipping per request. Expand only while the guardrail metrics (success, cost per run, latency) hold.
 - Rollback is a config change, not a deploy: pointing traffic back to the previous pinned version must take minutes and must not require rebuilding anything. If rollback needs a release, it will not happen under incident pressure.
 - Old versions retire on a schedule: keep the previous version runnable until the canary completes and stored runs referencing it age out, then delete it deliberately. A version nobody can run but everybody references is an audit problem.
-- Next: Part 30 — agent handover to a human, and back.
+## 2026-12-29 — Part 30: agent handover to a human
+- Handover is a designed path, not a failure mode: name the triggers in advance — confidence below threshold, same step failed twice, action is irreversible or high-value, policy boundary reached, or the user simply asks. An agent that cannot hand over will eventually guess.
+- The packet is the product: goal in one line, relevant facts gathered, actions already taken (with receipts), what is blocked and why, and a suggested next step. A raw transcript forces the human to redo the agent's reading; a packet lets them act in under a minute.
+- Transfer ownership cleanly: once handed over, the agent stops — no further tool calls, messages or retries on that case — and the human's replies go to the user directly. Two voices answering one customer is worse than a slow answer.
+- Set expectations with the user: say a human is taking over, what they have been given, and the expected wait. Silence after "let me check" reads as abandonment; a named handover reads as service.
+- Route by reason, not just by queue: billing disputes, safety concerns and technical blocks go to different people with different urgency. The trigger that fired is routing data — carry it in the packet.
+- Measure handovers like errors: rate per task type, reason breakdown, time-to-human, and whether the human agreed the handover was needed. A rising rate on one task type is a product bug report; a rate near zero on hard tasks usually means guessing.
+- Close the loop: handover cases become evaluation material — the packet, the human's resolution and the trigger that fired are exactly the labelled examples needed to improve routing, prompts and thresholds.
+- Next: Part 31 — designing agent permissions: what an agent may do without asking.
