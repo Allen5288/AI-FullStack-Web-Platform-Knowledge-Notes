@@ -1302,4 +1302,12 @@ Perform a change and kill the process immediately after commit; confirm the audi
 - Delivery is asynchronous and fallible: queue the intent, send with bounded retries, and record the outcome (sent, bounced, suppressed) as a receipt the domain can query. The use case that triggered it must not fail because an SMS provider is down.
 - Channel fallback is a policy decision: "email, and SMS if unread in 2 hours" belongs in the notification service, stated once, not re-implemented per feature with timers.
 - Contract tests, same as every port: preference suppression, dedupe on retry, quiet-hours deferral, and a recording fake adapter so use-case tests assert intent without sending anything.
-- Next: search as a port (indexing and querying behind one interface).
+## 2026-12-29 — Search as a port
+- Two operations, one port: `index(document)` on the write side and `search(query, filters, page)` on the read side, both in domain terms. Use cases never build engine-specific query DSL or import the search SDK.
+- The indexed document is a projection, not the entity: a flat, versioned shape built for finding (title, body, tags, owner, visibility), rebuilt from the source of truth. When the shape changes, reindex from the database — the index is disposable, the data is not.
+- Permissions are part of the query, not a filter afterwards: visibility (owner, team, tenant) is indexed with the document and applied inside the search, so result counts and facets do not leak what the user cannot open. Post-filtering a page of results gives short pages and wrong totals.
+- Freshness is a budget, stated explicitly: how stale may results be after a write (seconds? minutes?), who waits, and what the UI promises. Indexing via the outbox (same transaction as the write, published after) keeps the index from drifting when a process dies mid-update.
+- Ranking is a product decision with tests: field weights, recency boosts and typo tolerance live in the adapter behind named profiles, and a small set of golden queries ("searching X must return Y first") runs in CI so a tuning change cannot silently bury the important result.
+- Degrade, do not break: if search is down, the feature falls back (database substring search, browse-by-category, or an honest "search unavailable") chosen per surface in advance. Search is rarely on the critical path and must not take checkout down with it.
+- Contract tests, same as every port: index-then-find, permission exclusion, delete removes from results, reindex rebuilds an empty index to the same answers — run against the fake in unit tests and the real engine in integration.
+- Next: email and document generation as a port (templates, rendering, storage).
