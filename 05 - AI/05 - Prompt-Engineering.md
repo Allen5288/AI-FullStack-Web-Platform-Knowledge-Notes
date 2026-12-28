@@ -791,4 +791,12 @@ Ask a status question where a destructive tool is available and confirm only the
 - Few-shot examples should cover the awkward cases: the missing field, the ambiguous label, the value in an unexpected format. Easy examples teach format; hard examples teach judgement.
 - Measure per field, not per document: accuracy on a labelled set, split by field and label, with abstentions counted separately from errors. A 95% document score can hide one field at 60% that happens to be the one that moves money.
 - Route by confidence and stakes: low-confidence or high-stakes extractions go to a human queue with the provenance snippet attached, so review takes seconds. Automation rate is a dial you turn per field as the measurements earn it.
-- Next: Part 25 — prompts for summarisation that keep the important parts.
+## 2026-12-29 — Part 25: summarisation prompts that keep the important parts
+- State the purpose before the length: who reads it, what decision it feeds, and what they will do next. "Summarise in 200 words" produces generic compression; "for a manager deciding whether to approve the extension, keep cost, dates and risks" produces a usable brief.
+- Give a must-keep list: the facts, figures, dates, names and caveats that must survive, copied verbatim. Numbers are quoted, never paraphrased or rounded by the model — a summary that changes 4.6% to "about 5%" has edited the evidence.
+- Ask for structure that mirrors the decision: outcome, evidence, risks, open questions. A fixed skeleton makes omissions visible — an empty "risks" section is a finding, not a formatting choice.
+- Preserve disagreement and uncertainty: if the source hedges, argues both sides, or says "unknown", the summary says so. Smoothing conflict into consensus is the most dangerous summarisation failure because it reads as confidence.
+- Attribute claims to their source section or speaker, especially in meeting and multi-document summaries. "Finance expects" and "the vendor claims" are different facts with the same words.
+- For long inputs, summarise in stages with coverage checks: section summaries first, then the combined brief, then a pass asking what in the section summaries is missing from the brief. One-shot compression of a long document drops the middle.
+- Evaluate by coverage, not fluency: a checklist of must-keep points scored present/absent, plus a faithfulness spot-check of every number against the source. Readers rate fluent summaries highly even when they omit the deciding fact.
+- Next: Part 26 — prompts for translation and localisation beyond word-for-word.
