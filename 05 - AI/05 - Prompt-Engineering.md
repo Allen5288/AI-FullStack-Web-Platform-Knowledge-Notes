@@ -799,4 +799,12 @@ Ask a status question where a destructive tool is available and confirm only the
 - Attribute claims to their source section or speaker, especially in meeting and multi-document summaries. "Finance expects" and "the vendor claims" are different facts with the same words.
 - For long inputs, summarise in stages with coverage checks: section summaries first, then the combined brief, then a pass asking what in the section summaries is missing from the brief. One-shot compression of a long document drops the middle.
 - Evaluate by coverage, not fluency: a checklist of must-keep points scored present/absent, plus a faithfulness spot-check of every number against the source. Readers rate fluent summaries highly even when they omit the deciding fact.
-- Next: Part 26 — prompts for translation and localisation beyond word-for-word.
+## 2026-12-30 — Part 26: translation and localisation beyond word-for-word
+- Brief it as localisation, not translation: who reads it, in which country and register (formal/informal address, business vs casual), and where it appears. "Translate to Spanish" leaves dialect and formality to chance; "Mexican Spanish, informal, for a mobile app onboarding screen" does not.
+- Supply a glossary: the fixed translations for product terms, feature names and recurring phrases, plus a do-not-translate list (brand names, code, placeholders like {name} or %s). Consistency across screens matters more than any single elegant rendering.
+- State locale formats explicitly: date order, decimal separator, thousands separator, currency placement, units. Models default to US formats unless told, and a correctly translated sentence with 12/30/2026 still reads wrong in Sydney or Berlin.
+- Protect placeholders and markup: instruct that {variables}, HTML tags and markdown structure pass through byte-for-byte, then verify mechanically after generation — a dropped placeholder is a runtime bug, not a style issue.
+- Watch length: German and Finnish expand, Chinese contracts. For UI strings give a character budget and ask for the shortest natural phrasing; overflow is a layout failure discovered late.
+- Check with back-translation for meaning drift on important strings, and native review before anything customer-facing ships. Back-translation catches dropped negations and changed numbers; it cannot judge whether the text sounds local.
+- Keep source strings translation-ready: no concatenated fragments, no idioms or jokes in the source, context notes for ambiguous words ("book" the noun vs the verb). Most bad translations start as untranslatable source text.
+- Next: Part 27 — prompts for classification at scale: label definitions, edge cases and calibration.
