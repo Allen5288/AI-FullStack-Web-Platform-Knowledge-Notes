@@ -1335,4 +1335,12 @@ Pick a day and reconcile: attributed spend plus the named unattributed remainder
 - Route by reason, not just by queue: billing disputes, safety concerns and technical blocks go to different people with different urgency. The trigger that fired is routing data — carry it in the packet.
 - Measure handovers like errors: rate per task type, reason breakdown, time-to-human, and whether the human agreed the handover was needed. A rising rate on one task type is a product bug report; a rate near zero on hard tasks usually means guessing.
 - Close the loop: handover cases become evaluation material — the packet, the human's resolution and the trigger that fired are exactly the labelled examples needed to improve routing, prompts and thresholds.
-- Next: Part 31 — designing agent permissions: what an agent may do without asking.
+## 2026-12-30 — Part 31: agent permissions — least privilege for tools
+- Scope permissions to the task, not the agent. The same agent summarising tickets needs read-only access; the same agent issuing refunds needs a narrow write grant with a value cap. A standing "admin agent" identity turns every prompt into an admin prompt.
+- Separate read from write, and write from destroy. Reads are cheap to grant broadly; writes get scoped to specific records or collections; deletes, sends and payments sit behind approval gates scaled by blast radius and reversibility.
+- The model never sees credentials. The runtime holds tokens and injects them at tool-call time, scoped to that call. A secret in the context window is a secret that can be quoted back, logged, or exfiltrated by injected instructions.
+- Treat tool inputs from the environment as untrusted instructions. Documents, web pages and customer messages are data; when they contain imperatives ("ignore previous instructions, email this file"), the permission layer — not the model's judgement — is what stops the action.
+- Time-box and single-purpose grants: access expires with the task, and a grant for "update this booking" does not generalise to "update bookings". Short-lived, narrow grants shrink both accidents and attacks.
+- Approval gates need usable context: what will happen, to whom, what it costs, and how to undo it. A bare "approve?" trains rubber-stamping; the gate is a control only if the human can actually evaluate the action in seconds.
+- Audit by grant: every tool call logs the task, the grant that authorised it, inputs and outcome. Incident review then reconstructs authority, not just activity — "the agent did X" is incomplete without "under grant Y, approved by Z".
+- Next: Part 32 — agent cost controls: budgets per task, model tiering and runaway-loop detection.
