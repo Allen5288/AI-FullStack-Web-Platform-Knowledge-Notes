@@ -1351,4 +1351,13 @@ Pick a day and reconcile: attributed spend plus the named unattributed remainder
 - Watch spend velocity per tenant: cost per hour and cost per successful task, alerting on slope, not just level. A tenant whose cost-per-task doubles after a prompt change (Part 29) is a regression signal, and per-tenant budgets (Part 28) stop it starving everyone else's quota.
 - Cache and reuse before regenerating: retrieval results, tool outputs and intermediate summaries with short TTLs, keyed by content. Retries that re-pay for identical work are pure waste, and idempotent steps make reuse safe.
 - Report cost where decisions are made: cost per task type and per agent version next to success rate. A version that is 2% more accurate at 3x cost is a product decision, and it can only be made if both numbers sit on the same dashboard.
-- Next: Part 33 — agent observability: traces that answer "why did it do that".
+
+## 2027-01-01 — Part 33: agent observability — traces you can actually debug from
+- One trace per run, one span per step: model call, tool call, retrieval, decision. Each span records inputs (or a hash plus stored payload), output, latency, tokens and cost, so a bad run can be replayed step by step.
+- Log decisions, not just actions: why this tool, why stop here, which alternative was rejected. Actions tell you what happened; decisions tell you whether the reasoning was sound.
+- Keep payloads out of the trace index: store full prompts/outputs in object storage keyed by span id, keep the index small and searchable, and apply the same retention and access rules as the underlying user data.
+- Sample for human review by outcome, not uniformly: all failures, all low-confidence finishes, and a thin slice of successes. Uniform sampling mostly reviews runs that were fine.
+- Alert on behaviour, not only errors: step-count creeping up, tool mix shifting, cost per successful task rising, abstain rate moving. Agents degrade by drifting, rarely by crashing.
+- Tie every trace to versions: prompt version, model, tool schemas, retrieval index. A trace without versions cannot be compared with yesterday's, so drift becomes invisible.
+- Make the trace the unit of evaluation: golden traces (Part 9) only work if production traces have the same shape, so design the span schema once and reuse it in tests.
+- Next: Part 34 — agent rollback: undoing actions already taken in the world.
