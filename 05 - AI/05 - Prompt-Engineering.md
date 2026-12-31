@@ -815,4 +815,12 @@ Ask a status question where a destructive tool is available and confirm only the
 - Treat confidence as uncalibrated until measured: bucket predictions by stated confidence and compare with actual accuracy per bucket. Only then set routing thresholds — auto-accept above the bucket that earns it, human review below.
 - Freeze the prompt and label set as a versioned pair: changing a definition changes every historical comparison. Re-run the labelled set on every change and record label-set version on each stored prediction.
 - Watch drift in the input, not just errors in the output: label distribution, abstain rate and evidence-span patterns shifting week to week usually mean a new product, campaign or failure mode arrived before anyone updated the definitions.
-- Next: Part 28 — prompts for planning and decomposition: breaking a goal into checkable steps.
+## 2027-01-01 — Part 28: prompts for planning and decomposition — checkable steps
+- Ask for a plan before action when the task has dependencies: each step names its input, its output, and how you will know it worked. A step you cannot check is a hope, not a step.
+- Decompose by dependency, not by topic: order steps so each one's output is the next one's input, and mark which steps can run in parallel because they share no input.
+- Cap plan length: if the plan needs more than about seven steps, split the goal first. Long plans drift — early steps change the world the later steps assumed.
+- Give every step a stop condition: what result means "stop and re-plan" instead of pushing on. Without one, a failed step gets quietly absorbed and the final answer papers over it.
+- Re-plan from evidence, not from scratch: when a check fails, feed back what actually happened and ask for the smallest revised plan that keeps verified steps intact.
+- Keep the plan visible in the output: numbered steps with their checks let a human (or a second model) audit where the reasoning went wrong, instead of judging only the final answer.
+- Separate planning from doing in the prompt: "first output the plan, then execute step 1 only" beats one giant instruction, because you can correct a bad plan before it costs anything.
+- Next: Part 29 — prompts for tool use under uncertainty: when to ask, when to act.
