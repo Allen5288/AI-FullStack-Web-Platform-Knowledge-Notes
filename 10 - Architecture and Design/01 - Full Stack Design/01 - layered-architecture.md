@@ -1326,4 +1326,13 @@ Perform a change and kill the process immediately after commit; confirm the audi
 - Permissions are checked when the URL is minted, not when it is used: a presigned URL is a bearer capability, so keep expiry short, scope it to one object and one operation, and re-check ownership on every mint. Long-lived public URLs are a decision to publish, made explicitly per file class.
 - Lifecycle rules encode retention policy: temporary uploads expire in days, invoices keep for years, deleted-account files purge on schedule. Put the rule on the file class in code and let storage lifecycle policies execute it — retention by tribal knowledge fails audits.
 - Contract tests, same as every port: presigned round-trip against a fake, permission refusal for another tenant's file, scan-quarantine blocks download, expired upload is collected. The in-memory fake adapter keeps use-case tests free of any bucket.
-- Next: caching as a port revisited — invalidation strategies per data class.
+
+## 2027-01-01 — Cache invalidation per data class
+- One TTL for everything is the bug: reference data (price lists, config) can live for hours, session data minutes, derived aggregates until their inputs change, and personal data should barely be cached at all. Classify first, then pick a strategy per class.
+- Reference data: long TTL plus explicit purge on publish. The publish event is known, so invalidation is exact and cheap.
+- Derived data (totals, summaries, search indexes): invalidate on write to any input, or version the cache key with the input version. TTL here just sets how wrong you are willing to be.
+- Personal/sensitive data: shortest TTL, per-user keys, never shared caches, and purge on logout and on permission change — a stale permission is a security bug, not a freshness bug.
+- Stampede protection belongs in the port, not each caller: single-flight refresh (one loader, others wait or serve stale briefly) so an expired hot key does not send a thousand identical queries at the database.
+- Serve-stale-while-revalidate suits reference and derived classes; it never suits permissions or balances, where stale means wrong in a way that costs money or access.
+- Measure hit rate and staleness per class, not overall: a 95% overall hit rate can hide a personal-data class that should not be cached and a reference class expiring far too often.
+- Next: idempotency keys at the API boundary, end to end.
