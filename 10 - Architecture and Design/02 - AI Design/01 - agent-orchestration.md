@@ -1360,4 +1360,12 @@ Pick a day and reconcile: attributed spend plus the named unattributed remainder
 - Alert on behaviour, not only errors: step-count creeping up, tool mix shifting, cost per successful task rising, abstain rate moving. Agents degrade by drifting, rarely by crashing.
 - Tie every trace to versions: prompt version, model, tool schemas, retrieval index. A trace without versions cannot be compared with yesterday's, so drift becomes invisible.
 - Make the trace the unit of evaluation: golden traces (Part 9) only work if production traces have the same shape, so design the span schema once and reuse it in tests.
-- Next: Part 34 — agent rollback: undoing actions already taken in the world.
+## 2027-01-02 — Part 34: agent rollback — undoing actions already taken
+- Agents act in the world: bookings made, emails sent, records updated. Rollback for an agent is not a database transaction; it is a list of compensating actions, and some actions have no compensation at all.
+- Record the inverse before acting: before updating a record, store its prior values; before creating a booking, note the cancel call and its deadline. An inverse discovered after failure is usually discovered too late.
+- Classify actions by reversibility in the tool registry: freely reversible (draft, label), reversible with cost (booking with a cancellation fee), and irreversible (sent email, payment settled, message read). The class drives approval gates before the action, not apologies after.
+- Roll back in reverse order and stop on failure: undo step 5 before step 4, and if a compensation fails, halt and escalate with the list of what remains undone rather than pressing on and compounding the state.
+- Prefer soft states over hard deletes: cancelled, archived, superseded. A soft state is its own rollback path and keeps the audit trail that explains what happened.
+- Destructive compensation needs the same approval as the original action: deleting data to "undo" a run can destroy work a human added in the meantime. Show the compensation plan and get a yes.
+- Test rollback like a feature: golden traces should include a forced mid-run failure and assert the world returns to its prior state, or that the irreversible remainder is reported exactly.
+- Next: Part 35 — agent budgets: token, time and tool-call limits per run.
