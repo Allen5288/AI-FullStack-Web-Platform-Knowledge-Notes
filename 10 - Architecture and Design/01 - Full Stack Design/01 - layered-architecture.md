@@ -1335,4 +1335,12 @@ Perform a change and kill the process immediately after commit; confirm the audi
 - Stampede protection belongs in the port, not each caller: single-flight refresh (one loader, others wait or serve stale briefly) so an expired hot key does not send a thousand identical queries at the database.
 - Serve-stale-while-revalidate suits reference and derived classes; it never suits permissions or balances, where stale means wrong in a way that costs money or access.
 - Measure hit rate and staleness per class, not overall: a 95% overall hit rate can hide a personal-data class that should not be cached and a reference class expiring far too often.
-- Next: idempotency keys at the API boundary, end to end.
+## 2027-01-02 — Idempotency keys end to end
+- An idempotency key only at the API edge stops duplicate HTTP requests; it does not stop the duplicate charge, email or booking three layers down when a worker retries. Carry the same key (or a derived one per step) through every write that must happen once.
+- Derive downstream keys deterministically: order id + step name ("order-123:charge") so a retry of the same step produces the same key, while a genuinely new attempt after a refund gets a new one. Random keys per retry defeat the whole mechanism.
+- Store the first result with the key: status, response body or resource id, and a hash of the request. A replay returns the stored result; the same key with a different payload hash is a client bug and gets a 409, not a silent second execution.
+- Claim the key before doing the work, in the same transaction as the first write where possible. Two concurrent requests with the same key must not both pass the check — a unique constraint is the arbiter, not an application-level read-then-write.
+- Decide replay semantics per operation: returning the original 201 is right for creation; for a payment, replaying should return the original outcome even if the card has since been cancelled. The stored result is the truth for that key.
+- Expire keys on a stated horizon (24 hours is common) and say so in the API docs. After expiry the same key is a new operation; clients that retry after days need a new key and a status check first.
+- Make the key visible in logs and support tooling: when a customer says "I was charged twice", the key is how you prove one charge, find the replay, or find the missing downstream key.
+- - Next: optimistic locking and version fields for concurrent edits.
