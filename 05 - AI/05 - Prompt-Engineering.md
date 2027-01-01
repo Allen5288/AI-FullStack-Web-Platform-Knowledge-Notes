@@ -823,4 +823,12 @@ Ask a status question where a destructive tool is available and confirm only the
 - Re-plan from evidence, not from scratch: when a check fails, feed back what actually happened and ask for the smallest revised plan that keeps verified steps intact.
 - Keep the plan visible in the output: numbered steps with their checks let a human (or a second model) audit where the reasoning went wrong, instead of judging only the final answer.
 - Separate planning from doing in the prompt: "first output the plan, then execute step 1 only" beats one giant instruction, because you can correct a bad plan before it costs anything.
-- Next: Part 29 — prompts for tool use under uncertainty: when to ask, when to act.
+## 2027-01-02 — Part 29: prompts for tool use under uncertainty — when to ask, when to act
+- Uncertainty is not one thing: a missing input, an ambiguous match (two customers with the same name), and a stale result need different responses — ask, disambiguate, or re-check. Name which kind it is before choosing.
+- Act when the action is cheap and reversible and the likely interpretation is clear; ask when the action is expensive, irreversible, or sends something to a third party. Put that threshold in the prompt, not in hope.
+- Prefer a cheap read before an expensive write: look up the record, confirm the amount, check the calendar slot exists. One extra read-only tool call is cheaper than undoing a wrong booking or payment.
+- When asking, ask for the one missing fact, with the options found: "two accounts match — ending 1234 or 9876?" beats "please clarify", because the user can answer in one tap and you learn which branch you are on.
+- Never fill an uncertain parameter with a plausible guess and hide it. If a default is used, say so in the output: "assumed the Sydney office; say the word if you meant Melbourne."
+- Set an abstain path: if the tool returns nothing, conflicting results, or an error twice, stop and report what was tried instead of retrying with invented parameters.
+- Log the decision: what was uncertain, what was chosen (act/ask/abstain) and why. Those logs are the data that tells you whether the threshold in the prompt is set right.
+- Next: Part 30 — prompts that cite their sources: claims tied to retrieved passages.
