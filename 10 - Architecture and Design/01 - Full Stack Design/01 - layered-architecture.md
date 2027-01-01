@@ -1343,4 +1343,4 @@ Perform a change and kill the process immediately after commit; confirm the audi
 - Decide replay semantics per operation: returning the original 201 is right for creation; for a payment, replaying should return the original outcome even if the card has since been cancelled. The stored result is the truth for that key.
 - Expire keys on a stated horizon (24 hours is common) and say so in the API docs. After expiry the same key is a new operation; clients that retry after days need a new key and a status check first.
 - Make the key visible in logs and support tooling: when a customer says "I was charged twice", the key is how you prove one charge, find the replay, or find the missing downstream key.
-- - Next: optimistic locking and version fields for concurrent edits.
+- Next: optimistic locking and version fields for concurrent edits.
